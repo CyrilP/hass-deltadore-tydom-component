@@ -3319,12 +3319,12 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         if not hasattr(self, "_command_tracker"):
             self._command_tracker = ClimateCommandTracker(self._notify_command_entities)
             self._command_listeners: set[Callable[[], None]] = set()
-            self._command_display_target = self.target_temperature
+            self._command_display_target = self.native_target_temperature
         return self._command_tracker
 
     def _notify_command_entities(self) -> None:
         """Render target changes; keep mode/preset tracking on the diagnostic."""
-        target = self.target_temperature
+        target = self.native_target_temperature
         target_changed = target != self._command_display_target
         self._command_display_target = target
         # A tracking-only write republishes the old mode/preset and resets the
@@ -3406,7 +3406,7 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         tracker = self._get_command_tracker()
         # This real feedback will be published below. Avoid another climate
         # write from the tracker's confirmation notification.
-        self._command_display_target = self.target_temperature
+        self._command_display_target = self.native_target_temperature
         tracker.confirm(
             {
                 "hvac_mode": self.hvac_mode,
@@ -3514,7 +3514,7 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         return self._enrich_device_info(infos)
 
     @property
-    def temperature_unit(self) -> str:
+    def native_temperature_unit(self) -> str:
         """Return the unit of temperature measurement for the system."""
         return UnitOfTemperature.CELSIUS
 
@@ -3697,7 +3697,7 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         if thermic_level == "STOP" or authorization == "STOP":
             return HVACAction.OFF
 
-        current = self.current_temperature
+        current = self.native_current_temperature
         target = self.reported_target_temperature
         if authorization == "COOLING":
             if current is not None and target is not None:
@@ -3710,7 +3710,7 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         return None
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the current temperature."""
         if self._device.is_area_trv:
             for attribute in ("regTemperature", "devTemperature"):
@@ -3747,7 +3747,7 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         return None
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Show the requested target until confirmed, failed or timed out."""
         if self._device.general_control_lock is not None:
             return self.reported_target_temperature
@@ -4260,6 +4260,14 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
             LOGGER.error("Invalid fan mode requested: %s", fan_mode)
             return
         await self._device.set_fan_speed(speed)
+
+    # Home Assistant versions before 2026.11 read the legacy properties.
+    # Newer versions supply compatibility descriptors themselves, and must
+    # not see those deprecated names overridden by the integration.
+    if not hasattr(ClimateEntity, "native_temperature_unit"):
+        temperature_unit = native_temperature_unit
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
 
 
 class ClimateCommandPendingSensor(BinarySensorBase):
