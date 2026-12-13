@@ -1170,14 +1170,11 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if existing_entry is None:
             return self.async_abort(reason="reauth_entry_not_found")
 
+        # Determine if cloud or manual mode (also needed to build the form)
+        cloud_mode = bool(existing_entry.data.get(CONF_EMAIL))
+
         if user_input is not None:
             try:
-                # Determine if cloud or manual mode
-                cloud_mode = (
-                    CONF_EMAIL in existing_entry.data
-                    and existing_entry.data[CONF_EMAIL]
-                )
-
                 if cloud_mode:
                     # Cloud mode reauth
                     data = {
