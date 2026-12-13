@@ -9,7 +9,7 @@ from pathlib import Path
 import homeassistant.helpers.config_validation as cv
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.const import CONF_HOST, CONF_MAC, CONF_PIN, Platform
+from homeassistant.const import CONF_HOST, CONF_MAC, CONF_PASSWORD, CONF_PIN, Platform
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
@@ -490,6 +490,22 @@ async def _teardown_hub(
     await tydom_hub.async_shutdown()
     if hass.data.get(DOMAIN, {}).get(entry.entry_id) is tydom_hub:
         hass.data[DOMAIN].pop(entry.entry_id, None)
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Migrate old entries.
+
+    1.2: the Delta Dore account password is no longer stored. It is only
+    needed to fetch the gateway password, which is what the integration
+    uses; reconfiguring the entry asks for it again.
+    """
+    if entry.version > 1:
+        return False
+    if entry.version == 1 and entry.minor_version < 2:
+        data = {k: v for k, v in entry.data.items() if k != CONF_PASSWORD}
+        hass.config_entries.async_update_entry(entry, data=data, minor_version=2)
+        LOGGER.debug("Removed the stored Delta Dore account password")
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
