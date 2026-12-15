@@ -535,6 +535,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             target=tydom_hub.ping(), hass=hass, name="Tydom ping"
         )
         entry.async_create_background_task(
+            target=tydom_hub.watch_connection(), hass=hass, name="Tydom watchdog"
+        )
+        entry.async_create_background_task(
             target=tydom_hub.refresh_all(),
             hass=hass,
             name="Tydom refresh all metadata and data",
