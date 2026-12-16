@@ -427,3 +427,47 @@ class ReconfigureTranslationTests(TestCase):
                     set(step["data"]), {"email", "password", "host", "tydom_password"}
                 )
                 self.assertTrue(config["abort"]["reconfigure_successful"])
+
+
+class MessageTranslationTests(TestCase):
+    """Every error and abort reason of the flows has a text."""
+
+    def test_every_error_and_abort_reason_is_translated(self) -> None:
+        """A missing text would show the raw key to the user."""
+        tree = ast.parse((COMPONENT / "config_flow.py").read_text(encoding="utf-8"))
+        flows = {"ConfigFlow": "config", "OptionsFlowHandler": "options"}
+        for language in ("en", "fr"):
+            translations = json.loads(
+                (COMPONENT / "translations" / f"{language}.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            for flow in tree.body:
+                if not isinstance(flow, ast.ClassDef) or flow.name not in flows:
+                    continue
+                used = {"error": set(), "abort": set()}
+                for node in ast.walk(flow):
+                    if (
+                        isinstance(node, ast.Assign)
+                        and isinstance(node.value, ast.Constant)
+                        and isinstance(node.targets[0], ast.Subscript)
+                        and isinstance(node.targets[0].value, ast.Name)
+                        and node.targets[0].value.id in ("errors", "_errors")
+                    ):
+                        used["error"].add(node.value.value)
+                    elif (
+                        isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "async_abort"
+                    ):
+                        used["abort"].update(
+                            keyword.value.value
+                            for keyword in node.keywords
+                            if keyword.arg == "reason"
+                            and isinstance(keyword.value, ast.Constant)
+                        )
+                section = translations[flows[flow.name]]
+                for kind, keys in used.items():
+                    with self.subTest(language=language, flow=flow.name, kind=kind):
+                        self.assertTrue(keys)
+                        self.assertEqual(keys - set(section.get(kind, {})), set())

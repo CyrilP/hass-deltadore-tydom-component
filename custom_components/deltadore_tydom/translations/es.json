@@ -12,8 +12,20 @@
                 }
             }
         },
+        "error": {
+            "unknown": "Se ha producido un error desconocido",
+            "cannot_connect": "No se puede conectar con el dispositivo"
+        },
         "abort": {
             "reconfigure_successful": "Reconfiguración completada"
+        }
+    },
+    "options": {
+        "error": {
+            "unknown": "Se ha producido un error desconocido"
+        },
+        "abort": {
+            "config_entry_not_found": "No se ha encontrado la entrada de configuración"
         }
     },
     "entity": {

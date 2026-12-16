@@ -141,6 +141,8 @@
             }
         },
         "error": {
+            "unknown": "Une erreur inconnue s'est produite",
+            "cannot_connect": "Impossible de se connecter à l'appareil",
             "already_configured": "L'appareil est déjà configuré",
             "invalid_host": "Le hostname ou l'adresse IP est invalide",
             "invalid_macaddress": "L'adresse MAC est invalide",
@@ -205,10 +207,14 @@
             }
         },
         "error": {
+            "unknown": "Une erreur inconnue s'est produite",
             "invalid_refresh_interval": "L'intervalle de rafraîchissement n'est pas valide",
             "invalid_zone_config": "La configuration des zones est invalide. Syntaxe : zone_id_1,zone_id_2... Exemple : 1,2,4",
             "reload_error": "Erreur lors du rechargement des appareils",
             "hub_not_found": "Hub Tydom introuvable"
+        },
+        "abort": {
+            "config_entry_not_found": "Entrée de configuration introuvable"
         }
     },
     "selector": {
