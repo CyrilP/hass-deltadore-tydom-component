@@ -1407,6 +1407,97 @@ class LocalModeZoneTests(IsolatedAsyncioTestCase):
         self.assertFalse(entity._is_filpilote)
         self.assertEqual(entity._attr_hvac_modes, [HVACMode.OFF, HVACMode.HEAT])
 
+    @classmethod
+    def _typass_atl_zone(cls, *, use_mode="SCHED", local_mode="NORMAL"):
+        """Reproduce the two TYPASS ATL endpoints reported by the gateway."""
+        entity, client = cls._rf7110_zone(
+            use_mode=use_mode, local_mode=local_mode, device_type="boiler"
+        )
+        metadata = entity._device._metadata
+        metadata.pop("absenceSetpoint")
+        metadata.pop("antiFrostSetpoint")
+        metadata.update(
+            {
+                "anticipation": {
+                    "type": "string",
+                    "permission": "rw",
+                    "enum_values": ["ON", "OFF"],
+                },
+                "minHeatSetpoint": {"type": "numeric", "permission": "r"},
+                "maxHeatSetpoint": {"type": "numeric", "permission": "r"},
+                "setpoint": {"type": "numeric", "permission": "rw"},
+            }
+        )
+        entity._device.setpoint = 20.0
+        return HaClimate(entity._device, hass=MagicMock()), client
+
+    def test_typass_schedule_keeps_existing_heat_mode(self) -> None:
+        """An RF7110-like override signature must not change TYPASS modes."""
+        for use_mode in ("SCHED", "OVERRIDE", "MANUAL"):
+            with self.subTest(use_mode=use_mode):
+                entity, _client = self._typass_atl_zone(use_mode=use_mode)
+                self.assertFalse(entity._uses_scheduled_local_mode)
+                self.assertEqual(entity.hvac_mode, HVACMode.HEAT)
+                self.assertNotIn(HVACMode.AUTO, entity.hvac_modes)
+
+    def test_typass_guard_does_not_capture_different_profiles(self) -> None:
+        """Keep the scheduled behaviour when the captured signature differs."""
+        for changed in ("device_type", "anticipation", "min_limit", "max_limit"):
+            with self.subTest(changed=changed):
+                entity, _client = self._typass_atl_zone()
+                if changed == "device_type":
+                    entity._device._type = "electric"
+                elif changed == "anticipation":
+                    entity._device._metadata.pop("anticipation")
+                else:
+                    key = (
+                        "minHeatSetpoint"
+                        if changed == "min_limit"
+                        else "maxHeatSetpoint"
+                    )
+                    entity._device._metadata[key]["permission"] = "rw"
+                rebuilt = HaClimate(entity._device, hass=MagicMock())
+                self.assertTrue(rebuilt._uses_scheduled_local_mode)
+                self.assertEqual(rebuilt.hvac_mode, HVACMode.AUTO)
+
+    def test_typass_frost_and_absence_remain_unchanged(self) -> None:
+        """Keep the old frost and absence interpretation for this profile."""
+        for local_mode in ("STOP", "ANTI_FROST"):
+            with self.subTest(local_mode=local_mode):
+                entity, _client = self._typass_atl_zone(local_mode=local_mode)
+                self.assertEqual(entity.hvac_mode, HVACMode.OFF)
+        entity, _client = self._typass_atl_zone(local_mode="ABSENCE")
+        self.assertEqual(entity.preset_mode, entities_module.PRESET_AWAY)
+
+    def test_non_override_profile_keeps_existing_scheduled_detection(self) -> None:
+        """Only the RF7110 override exception is narrowed by the guard."""
+        entity, _client = self._typass_atl_zone()
+        entity._device._metadata.pop("overrideThermicLevel")
+        rebuilt = HaClimate(entity._device, hass=MagicMock())
+        self.assertTrue(rebuilt._uses_scheduled_local_mode)
+
+    async def test_typass_target_uses_existing_heat_setpoint_path(self) -> None:
+        """Retain the setpoint write used before the RF7110 change."""
+        entity, client = self._typass_atl_zone()
+        self.assertEqual(entity.target_temperature, 19.5)
+        await entity.async_set_temperature(temperature=21.5)
+        client.put_devices_data.assert_awaited_once_with(
+            "20", "10", "heatSetpoint", "21.5"
+        )
+
+    async def test_typass_heat_and_off_use_local_mode(self) -> None:
+        """Preserve the established TYPASS commands on a scheduled zone."""
+        entity, client = self._typass_atl_zone()
+        await entity.async_set_hvac_mode(HVACMode.HEAT)
+        client.put_devices_data.assert_awaited_once_with(
+            "20", "10", "localMode", "NORMAL"
+        )
+        client.put_devices_data.reset_mock()
+        await entity.async_set_hvac_mode(HVACMode.OFF)
+        client.put_devices_data.assert_awaited_once_with(
+            "20", "10", "localMode", "STOP"
+        )
+
     def test_scheduled_zone_exposes_auto_and_reports_live_limits(self) -> None:
         """Map schedule state to AUTO and retain the configured heat limits."""
         entity, _client = self._rf7110_zone()
