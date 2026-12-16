@@ -2752,100 +2752,109 @@ class Hub:
         # Validate data consistency after initial setup
         await self._validate_data_consistency()
         while not self._shutting_down:
-            devices = await self._tydom_client.consume_messages()
-            if self._shutting_down:
-                return
-            if devices is not None:
-                for device in devices:
-                    if device.device_id not in self.devices:
-                        self.devices[device.device_id] = device
-                        STRUCTURED_LOGGER.device_operation(
-                            "debug",
-                            "create",
-                            device.device_id,
-                            type=device.device_type,
-                            name=device.device_name,
-                        )
-                        await self.create_ha_device(device)
-                    else:
-                        # Check for collision: same device_id but different device
-                        stored_device = self.devices[device.device_id]
-                        is_type_promotion = (
-                            type(stored_device) is TydomDevice
-                            and type(device) is not TydomDevice
-                        )
-                        if stored_device is not device and (
-                            is_type_promotion
-                            or stored_device.device_name != device.device_name
-                            or stored_device.device_type != device.device_type
-                        ):
-                            # A product first seen by TYDOM as an unconfigured
-                            # ``Produit N`` is parsed as the generic base class.
-                            # During an explicit association we can subsequently
-                            # identify that same endpoint as a remote or wall
-                            # switch.  Updating only the generic object's name
-                            # and type loses its protocol-specific metadata, so
-                            # the association finalisation can never run.
-                            if is_type_promotion:
-                                STRUCTURED_LOGGER.device_operation(
-                                    "info",
-                                    "device_type_promoted",
-                                    device.device_id,
-                                    stored_type=stored_device.device_type,
-                                    promoted_type=device.device_type,
-                                )
-                                if (
-                                    isinstance(device, TydomBoiler)
-                                    and device.device_type == "hvac"
-                                    and isinstance(
-                                        self.ha_devices.get(device.device_id), HASensor
-                                    )
-                                ):
-                                    # A full state can precede /devices/meta. The
-                                    # already-created generic sensors still hold
-                                    # the previous object, so preserve its shared
-                                    # state and callbacks when climate appears.
-                                    await device.retain_hvac_sensor_state(stored_device)
-                                self.devices[device.device_id] = device
-                                await self.create_ha_device(device)
-                                continue
-
-                            # Resolve collision: update stored device with new data
+            try:
+                devices = await self._tydom_client.consume_messages()
+                if self._shutting_down:
+                    return
+                if devices is not None:
+                    for device in devices:
+                        if device.device_id not in self.devices:
+                            self.devices[device.device_id] = device
                             STRUCTURED_LOGGER.device_operation(
-                                "warning",
-                                "collision_resolved",
+                                "debug",
+                                "create",
                                 device.device_id,
-                                stored_name=stored_device.device_name,
-                                stored_type=stored_device.device_type,
-                                new_name=device.device_name,
-                                new_type=device.device_type,
-                                action="updating_existing",
+                                type=device.device_type,
+                                name=device.device_name,
                             )
-
-                            # Update stored device attributes to match new device
-                            # This ensures consistency and prevents future collisions
-                            if hasattr(stored_device, "_name"):
-                                stored_device._name = device.device_name
-                            if hasattr(stored_device, "_type"):
-                                stored_device._type = device.device_type
-
-                            # Also update metadata if available
-                            if (
-                                hasattr(device, "_metadata")
-                                and device._metadata is not None
+                            await self.create_ha_device(device)
+                        else:
+                            # Check for collision: same device_id but different device
+                            stored_device = self.devices[device.device_id]
+                            is_type_promotion = (
+                                type(stored_device) is TydomDevice
+                                and type(device) is not TydomDevice
+                            )
+                            if stored_device is not device and (
+                                is_type_promotion
+                                or stored_device.device_name != device.device_name
+                                or stored_device.device_type != device.device_type
                             ):
-                                if hasattr(stored_device, "_metadata"):
-                                    stored_device._metadata = device._metadata
+                                # A product first seen by TYDOM as an unconfigured
+                                # ``Produit N`` is parsed as the generic base class.
+                                # During an explicit association we can subsequently
+                                # identify that same endpoint as a remote or wall
+                                # switch.  Updating only the generic object's name
+                                # and type loses its protocol-specific metadata, so
+                                # the association finalisation can never run.
+                                if is_type_promotion:
+                                    STRUCTURED_LOGGER.device_operation(
+                                        "info",
+                                        "device_type_promoted",
+                                        device.device_id,
+                                        stored_type=stored_device.device_type,
+                                        promoted_type=device.device_type,
+                                    )
+                                    if (
+                                        isinstance(device, TydomBoiler)
+                                        and device.device_type == "hvac"
+                                        and isinstance(
+                                            self.ha_devices.get(device.device_id),
+                                            HASensor,
+                                        )
+                                    ):
+                                        # A full state can precede /devices/meta. The
+                                        # already-created generic sensors still hold
+                                        # the previous object, so preserve its shared
+                                        # state and callbacks when climate appears.
+                                        await device.retain_hvac_sensor_state(
+                                            stored_device
+                                        )
+                                    self.devices[device.device_id] = device
+                                    await self.create_ha_device(device)
+                                    continue
 
-                        LOGGER.debug(
-                            "update device %s : %s",
-                            device.device_id,
-                            self.devices[device.device_id],
-                        )
-                        await self.update_ha_device(
-                            self.devices[device.device_id], device
-                        )
-                self._refresh_group_members()
+                                # Resolve collision: update stored device with new data
+                                STRUCTURED_LOGGER.device_operation(
+                                    "warning",
+                                    "collision_resolved",
+                                    device.device_id,
+                                    stored_name=stored_device.device_name,
+                                    stored_type=stored_device.device_type,
+                                    new_name=device.device_name,
+                                    new_type=device.device_type,
+                                    action="updating_existing",
+                                )
+
+                                # Update stored device attributes to match new device
+                                # This ensures consistency and prevents future collisions
+                                if hasattr(stored_device, "_name"):
+                                    stored_device._name = device.device_name
+                                if hasattr(stored_device, "_type"):
+                                    stored_device._type = device.device_type
+
+                                # Also update metadata if available
+                                if (
+                                    hasattr(device, "_metadata")
+                                    and device._metadata is not None
+                                ):
+                                    if hasattr(stored_device, "_metadata"):
+                                        stored_device._metadata = device._metadata
+
+                            LOGGER.debug(
+                                "update device %s : %s",
+                                device.device_id,
+                                self.devices[device.device_id],
+                            )
+                            await self.update_ha_device(
+                                self.devices[device.device_id], device
+                            )
+                    self._refresh_group_members()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                LOGGER.exception("Tydom listener failed; retrying")
+                await self._interruptible_sleep(5)
 
     def _refresh_group_members(self) -> None:
         """Resolve group members again after each protocol message batch."""
@@ -3809,10 +3818,19 @@ class Hub:
         self._tydom_client._allow_configless_standalone_discovery = False
         self._tydom_client._configless_standalone_known_device_ids = set()
 
+    async def watch_connection(self) -> None:
+        """Keep the connection monitored independently of the receive loop."""
+        await self._tydom_client.async_watch_connection()
+
     async def ping(self) -> None:
         """Periodically send pings."""
         while not self._shutting_down:
-            await self._tydom_client.ping()
+            try:
+                await self._tydom_client.ping()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                LOGGER.exception("Unable to send Tydom ping; retrying")
             await self._interruptible_sleep(30)
 
     async def refresh_all(self) -> None:

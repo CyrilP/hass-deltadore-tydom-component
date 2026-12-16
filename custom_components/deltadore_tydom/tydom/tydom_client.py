@@ -790,6 +790,45 @@ class TydomClient:
             await self._wait_or_shutdown(60)
             return False
 
+    async def async_check_connection_health(self) -> None:
+        """Reconnect an unhealthy socket independently of the message reader."""
+        if self._shutting_down or file_mode:
+            return
+
+        connection = self._connection
+        if connection is None or not self._connection_ready:
+            # Another task may already be reconnecting. The connection lock
+            # shares its result, and also lets this watchdog retry if the reader
+            # is still stuck after a failed connection attempt.
+            await self._reconnect_with_backoff()
+            return
+
+        if not connection.closed and self.pending_pings <= 5:
+            return
+
+        LOGGER.warning(
+            "Reconnecting Tydom client (reason: %s)",
+            "websocket closed"
+            if connection.closed
+            else f"{self.pending_pings} pending pings (watchdog)",
+        )
+        # There is no await between checking the socket and marking it unusable,
+        # so a concurrent reader or sender cannot replace it in between.
+        self._connection_ready = False
+        await self._reconnect_with_backoff()
+
+    async def async_watch_connection(self) -> None:
+        """Check socket health even when receiving messages is stalled."""
+        if file_mode:
+            return
+        while not await self._wait_or_shutdown(30):
+            try:
+                await self.async_check_connection_health()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                LOGGER.exception("Tydom connection watchdog failed; retrying")
+
     async def consume_messages(self) -> list["TydomDevice"] | None:
         """Read and parse incoming messages."""
         global file_lines, file_mode, file_index
