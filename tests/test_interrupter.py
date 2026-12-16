@@ -82,7 +82,7 @@ class TestInterrupter(IsolatedAsyncioTestCase):
             "groups_metadata",
             "groups_data",
             "interrupter_endpoint_config",
-            "removed_configured_radio_endpoint_uids",
+            "_removed_configured_radio_endpoint_uids_by_gateway",
             "interrupter_info",
         ):
             getattr(handler_module, mapping_name).clear()
