@@ -2935,11 +2935,11 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         # a pilot-wire trait, not an AC mode enum. Real thermostats expose a
         # setpoint and never carry the thermicLevel order register, so they
         # keep their previous behaviour intact.
-        metadata = self._device._metadata
+        metadata = self._device._metadata or {}
         setpoint_attributes = ("setpoint", "heatSetpoint", "coolSetpoint")
         if not self._device.uses_area_local_mode:
             setpoint_attributes += ("heatingSetpoint",)
-        has_setpoint_meta = metadata is not None and any(
+        has_setpoint_meta = any(
             attr in metadata and ("min" in metadata[attr] or "max" in metadata[attr])
             for attr in setpoint_attributes
         )
