@@ -225,3 +225,59 @@ class Rf210LocalModeCommandTests(IsolatedAsyncioTestCase):
 
         client.put_area_data.assert_awaited_once_with("area-7", "localMode", "ABSENCE")
         client.put_devices_data.assert_not_awaited()
+
+
+class GenericReversibleAbsenceTests(IsolatedAsyncioTestCase):
+    """Clear Away only for generic profiles advertising a normal local mode."""
+
+    @staticmethod
+    def _zone(*, permission="rw", values=None, local_mode="ABSENCE"):
+        return _thermostat(
+            metadata={
+                "comfortMode": {
+                    "permission": "w",
+                    "enum_values": ["STOP", "HEATING", "COOLING"],
+                },
+                "thermicLevel": {
+                    "permission": "r",
+                    "enum_values": ["STOP", "ANTI_FROST"],
+                },
+                "localMode": {
+                    "permission": permission,
+                    "enum_values": values or ["NORMAL", "ABSENCE", "STOP"],
+                },
+                "setpoint": {"permission": "rw", "min": 10, "max": 30},
+            },
+            data={"localMode": local_mode, "thermicLevel": "ANTI_FROST"},
+        )
+
+    async def test_clear_away_writes_normal_to_advertised_register(self):
+        """Clear the active absence through the writable local mode."""
+        entity, client = self._zone()
+        self.assertFalse(entity._uses_local_mode)
+        self.assertIn(PRESET_NONE, entity.preset_modes)
+        self.assertEqual(entity.preset_mode, PRESET_AWAY)
+        await entity.async_set_preset_mode(PRESET_NONE)
+        client.put_devices_data.assert_awaited_once_with(
+            "20", "10", "localMode", "NORMAL"
+        )
+
+    async def test_none_does_not_change_other_local_modes(self):
+        """Clearing a preset must not start a stopped or frost-protected zone."""
+        for mode in ("NORMAL", "STOP", "ANTI_FROST"):
+            with self.subTest(mode=mode):
+                entity, client = self._zone(local_mode=mode)
+                await entity.async_set_preset_mode(PRESET_NONE)
+                client.put_devices_data.assert_not_awaited()
+
+    async def test_no_guess_when_normal_is_missing_or_read_only(self):
+        """Do not offer or send an unadvertised or read-only command."""
+        for permission, values in (
+            ("r", ["NORMAL", "ABSENCE"]),
+            ("rw", ["SCHED", "ABSENCE"]),
+        ):
+            with self.subTest(permission=permission, values=values):
+                entity, client = self._zone(permission=permission, values=values)
+                self.assertNotIn(PRESET_NONE, entity.preset_modes)
+                await entity.async_set_preset_mode(PRESET_NONE)
+                client.put_devices_data.assert_not_awaited()
