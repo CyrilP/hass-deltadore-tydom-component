@@ -260,6 +260,13 @@ class TydomClient:
 
                 json_response = await response.json()
                 response.close()
+                if (
+                    response.status in (400, 401)
+                    and "access_token" not in json_response
+                ):
+                    raise TydomClientApiClientAuthenticationError(
+                        "Delta Dore account credentials rejected"
+                    )
                 access_token = json_response["access_token"]
 
                 response = await session.request(
@@ -290,6 +297,8 @@ class TydomClient:
                 raise TydomClientApiClientAuthenticationError(
                     "Tydom credentials not found"
                 )
+        except TydomClientApiClientAuthenticationError:
+            raise
         except TimeoutError as exception:
             raise TydomClientApiClientCommunicationError(
                 "Timeout error fetching information",

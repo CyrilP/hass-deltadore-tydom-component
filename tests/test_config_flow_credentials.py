@@ -330,6 +330,67 @@ class ConfigFlowTests(IsolatedAsyncioTestCase):
                 self.assertNotIn(ACCOUNT_PASSWORD, stored.values())
                 self.assertEqual(stored["tydom_password"], GATEWAY_PASSWORD)
 
+    async def test_optional_zones_do_not_break_submission(self) -> None:
+        """Absent, empty and None zones are accepted in both modes."""
+        zones = ("zones_home", "zones_away", "zones_night")
+        for step in ("reauth_confirm", "reconfigure"):
+            for email in ("user@example.com", ""):
+                for stored_zones in (
+                    {},
+                    dict.fromkeys(zones, ""),
+                    dict.fromkeys(zones),
+                ):
+                    with self.subTest(step=step, cloud=bool(email), zones=stored_zones):
+                        self.update.reset_mock()
+                        self.entry = _cloud_entry(email=email, **stored_zones)
+                        user_input = (
+                            {"email": email, "password": ACCOUNT_PASSWORD}
+                            if email
+                            else {"tydom_password": "new-gateway-secret"}
+                        )
+                        result = await getattr(self._flow(), f"async_step_{step}")(
+                            user_input
+                        )
+                        self.assertEqual(result["type"], "abort")
+                        stored = self.update.call_args.kwargs["data"]
+                        for zone in zones:
+                            self.assertEqual(stored[zone], "")
+
+    async def test_manual_reconfigure_preserves_the_other_settings(self) -> None:
+        """Only the gateway password changes in manual mode."""
+        settings = {
+            "pin": "1234",
+            "zones_home": "1",
+            "zones_away": "1,2",
+            "zones_night": "2",
+            "refresh_interval": "45",
+            "entity_mode": "simplified",
+        }
+        self.entry = _cloud_entry(email="", host="192.0.2.1", **settings)
+        result = await self._flow().async_step_reconfigure(
+            {"tydom_password": "new-gateway-secret"}
+        )
+        self.assertEqual(result, {"type": "abort", "reason": "reconfigure_successful"})
+        self.get_credentials.assert_not_awaited()
+        self.assertEqual(
+            self.update.call_args.kwargs["data"],
+            {**self.entry.data, "tydom_password": "new-gateway-secret"},
+        )
+
+    async def test_cloud_lookup_errors_are_reported(self) -> None:
+        """Rejected credentials and network failures stay distinct."""
+        for error, expected in (
+            ("TydomClientApiClientAuthenticationError", "authentication_error"),
+            ("TydomClientApiClientCommunicationError", "communication_error"),
+        ):
+            with self.subTest(error=error):
+                self.get_credentials.side_effect = self.ns[error]
+                result = await self._flow().async_step_reconfigure(
+                    {"email": "user@example.com", "password": ACCOUNT_PASSWORD}
+                )
+                self.assertEqual(result["errors"], {"base": expected})
+                self.update.assert_not_called()
+
     async def test_reauth_form_opens(self) -> None:
         """The re-authentication form opens without errors in both modes."""
         for entry in (_cloud_entry(), _cloud_entry(email="")):
@@ -352,17 +413,17 @@ class ConfigFlowTests(IsolatedAsyncioTestCase):
 
 
 class ReconfigureTranslationTests(TestCase):
-    """The new step is described in both maintained languages."""
+    """The new step is described in every supported language."""
 
     def test_reconfigure_step_is_translated(self) -> None:
-        """English and French describe the reconfigure step."""
-        for language in ("en", "fr"):
-            with self.subTest(language=language):
-                translations = json.loads(
-                    (COMPONENT / "translations" / f"{language}.json").read_text(
-                        encoding="utf-8"
-                    )
+        """Every locale describes the form, its fields and the result."""
+        for path in sorted((COMPONENT / "translations").glob("*.json")):
+            with self.subTest(language=path.stem):
+                config = json.loads(path.read_text(encoding="utf-8"))["config"]
+                step = config["step"]["reconfigure"]
+                self.assertTrue(step["title"])
+                self.assertIn("{name}", step["description"])
+                self.assertEqual(
+                    set(step["data"]), {"email", "password", "host", "tydom_password"}
                 )
-                config = translations["config"]
-                self.assertIn("reconfigure", config["step"])
-                self.assertIn("reconfigure_successful", config["abort"])
+                self.assertTrue(config["abort"]["reconfigure_successful"])

@@ -1,4 +1,21 @@
 {
+    "config": {
+        "step": {
+            "reconfigure": {
+                "title": "Reconfigurar Delta Dore Tydom",
+                "description": "Actualice las credenciales de {name}. En modo nube, la contraseña de su cuenta Delta Dore solo se usa para obtener la contraseña de la pasarela y no se guarda.",
+                "data": {
+                    "email": "Correo electrónico de la cuenta en la nube de Delta Dore",
+                    "password": "Contraseña de la cuenta en la nube de Delta Dore",
+                    "host": "IP/nombre de host de Tydom o de la mediación (use 'mediation.tydom.com' para el modo nube)",
+                    "tydom_password": "Contraseña de Tydom"
+                }
+            }
+        },
+        "abort": {
+            "reconfigure_successful": "Reconfiguración completada"
+        }
+    },
     "entity": {
         "update": {
             "firmware": {

@@ -1206,9 +1206,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_REFRESH_INTERVAL: existing_entry.data.get(
                             CONF_REFRESH_INTERVAL, "30"
                         ),
-                        CONF_ZONES_HOME: existing_entry.data.get(CONF_ZONES_HOME, ""),
-                        CONF_ZONES_AWAY: existing_entry.data.get(CONF_ZONES_AWAY, ""),
-                        CONF_ZONES_NIGHT: existing_entry.data.get(CONF_ZONES_NIGHT, ""),
+                        CONF_ZONES_HOME: existing_entry.data.get(CONF_ZONES_HOME) or "",
+                        CONF_ZONES_AWAY: existing_entry.data.get(CONF_ZONES_AWAY) or "",
+                        CONF_ZONES_NIGHT: existing_entry.data.get(CONF_ZONES_NIGHT)
+                        or "",
                         CONF_PIN: existing_entry.data.get(CONF_PIN, ""),
                         CONF_ENTITY_MODE: existing_entry.data.get(
                             CONF_ENTITY_MODE, ENTITY_MODE_ALL
@@ -1226,9 +1227,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_REFRESH_INTERVAL: existing_entry.data.get(
                             CONF_REFRESH_INTERVAL, "30"
                         ),
-                        CONF_ZONES_HOME: existing_entry.data.get(CONF_ZONES_HOME, ""),
-                        CONF_ZONES_AWAY: existing_entry.data.get(CONF_ZONES_AWAY, ""),
-                        CONF_ZONES_NIGHT: existing_entry.data.get(CONF_ZONES_NIGHT, ""),
+                        CONF_ZONES_HOME: existing_entry.data.get(CONF_ZONES_HOME) or "",
+                        CONF_ZONES_AWAY: existing_entry.data.get(CONF_ZONES_AWAY) or "",
+                        CONF_ZONES_NIGHT: existing_entry.data.get(CONF_ZONES_NIGHT)
+                        or "",
                         CONF_PIN: existing_entry.data.get(CONF_PIN, ""),
                         CONF_ENTITY_MODE: existing_entry.data.get(
                             CONF_ENTITY_MODE, ENTITY_MODE_ALL

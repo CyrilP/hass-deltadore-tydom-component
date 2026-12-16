@@ -1,4 +1,21 @@
 {
+    "config": {
+        "step": {
+            "reconfigure": {
+                "title": "Delta Dore Tydom opnieuw configureren",
+                "description": "Werk de inloggegevens van {name} bij. In cloudmodus wordt het wachtwoord van uw Delta Dore-account alleen gebruikt om het gatewaywachtwoord op te halen en niet opgeslagen.",
+                "data": {
+                    "email": "E-mailadres van het Delta Dore-cloudaccount",
+                    "password": "Wachtwoord van het Delta Dore-cloudaccount",
+                    "host": "IP-adres/hostnaam van Tydom of mediation (gebruik 'mediation.tydom.com' voor cloudmodus)",
+                    "tydom_password": "Tydom-wachtwoord"
+                }
+            }
+        },
+        "abort": {
+            "reconfigure_successful": "Herconfiguratie geslaagd"
+        }
+    },
     "entity": {
         "update": {
             "firmware": {

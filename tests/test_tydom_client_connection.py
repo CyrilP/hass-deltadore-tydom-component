@@ -160,6 +160,84 @@ async def _no_timeout(_duration):
     yield
 
 
+def _response(status: int, payload: dict) -> MagicMock:
+    """Create a Delta Dore API response."""
+    return MagicMock(
+        status=status,
+        text=AsyncMock(return_value=""),
+        json=AsyncMock(return_value=payload),
+    )
+
+
+class TestCloudCredentials(IsolatedAsyncioTestCase):
+    """Keep rejected credentials distinct from communication failures."""
+
+    async def _lookup(self, signin, sites=None):
+        """Look up the gateway password through a simulated account."""
+        session = MagicMock()
+        session.request = AsyncMock(
+            side_effect=[_response(200, {"token_endpoint": "signin"}), sites]
+        )
+        session.post = AsyncMock(side_effect=[signin])
+        with (
+            patch.object(client_module.async_timeout, "timeout", _no_timeout),
+            patch.object(
+                client_module, "encode_multipart_formdata", return_value=(b"", "")
+            ),
+            patch.object(client_module.aiohttp, "ClientError", _ClientConnectionError),
+            patch.object(client_module.traceback, "print_exception"),
+        ):
+            return await TydomClient.async_get_credentials(
+                session, "user@example.com", "secret", "001A25000000"
+            )
+
+    async def test_matching_gateway_returns_its_password(self) -> None:
+        """A successful lookup returns the gateway password."""
+        gateway = {"mac": "001A25000000", "password": "gateway-secret"}
+        password = await self._lookup(
+            _response(200, {"access_token": "token"}),
+            _response(200, {"sites": [{"gateway": gateway}]}),
+        )
+        self.assertEqual(password, "gateway-secret")
+
+    async def test_unknown_gateway_is_an_authentication_error(self) -> None:
+        """An account without the gateway keeps the typed exception."""
+        with self.assertRaises(client_module.TydomClientApiClientAuthenticationError):
+            await self._lookup(
+                _response(200, {"access_token": "token"}),
+                _response(200, {"sites": []}),
+            )
+
+    async def test_rejected_account_is_an_authentication_error(self) -> None:
+        """A refused sign-in has no access token."""
+        for status in (400, 401):
+            with (
+                self.subTest(status=status),
+                self.assertRaises(
+                    client_module.TydomClientApiClientAuthenticationError
+                ),
+            ):
+                await self._lookup(_response(status, {"error": "access_denied"}))
+
+    async def test_other_failures_are_not_authentication_errors(self) -> None:
+        """Network and server failures must not blame the credentials."""
+        for failure, expected in (
+            (TimeoutError(), client_module.TydomClientApiClientCommunicationError),
+            (
+                _ClientConnectionError(),
+                client_module.TydomClientApiClientCommunicationError,
+            ),
+            (_response(500, {}), client_module.TydomClientApiClientError),
+        ):
+            with self.subTest(failure=type(failure).__name__):
+                with self.assertRaises(expected) as raised:
+                    await self._lookup(failure)
+                self.assertNotIsInstance(
+                    raised.exception,
+                    client_module.TydomClientApiClientAuthenticationError,
+                )
+
+
 class TestLocalPasswordPairing(IsolatedAsyncioTestCase):
     """Exercise the parser used by explicit physical-button pairing."""
 

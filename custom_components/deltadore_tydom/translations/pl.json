@@ -1,4 +1,21 @@
 {
+    "config": {
+        "step": {
+            "reconfigure": {
+                "title": "Skonfiguruj ponownie Delta Dore Tydom",
+                "description": "Zaktualizuj dane logowania dla {name}. W trybie chmury hasło do konta Delta Dore służy tylko do pobrania hasła bramki i nie jest zapisywane.",
+                "data": {
+                    "email": "Adres e-mail konta w chmurze Delta Dore",
+                    "password": "Hasło do konta w chmurze Delta Dore",
+                    "host": "Adres IP/nazwa hosta Tydom lub mediacji (w trybie chmury użyj 'mediation.tydom.com')",
+                    "tydom_password": "Hasło Tydom"
+                }
+            }
+        },
+        "abort": {
+            "reconfigure_successful": "Ponowna konfiguracja zakończona pomyślnie"
+        }
+    },
     "entity": {
         "update": {
             "firmware": {
