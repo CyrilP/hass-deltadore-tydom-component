@@ -330,6 +330,16 @@ class ConfigFlowTests(IsolatedAsyncioTestCase):
                 self.assertNotIn(ACCOUNT_PASSWORD, stored.values())
                 self.assertEqual(stored["tydom_password"], GATEWAY_PASSWORD)
 
+    async def test_reauth_form_opens(self) -> None:
+        """The re-authentication form opens without errors in both modes."""
+        for entry in (_cloud_entry(), _cloud_entry(email="")):
+            with self.subTest(cloud=bool(entry.data["email"])):
+                self.entry = entry
+                result = await self._flow().async_step_reauth_confirm()
+                self.assertEqual(result["type"], "form")
+                self.assertEqual(result["step_id"], "reauth_confirm")
+                self.assertEqual(result["errors"], {})
+
     async def test_reauth_submission_updates_the_entry(self) -> None:
         """Submitting new credentials updates and reloads the entry."""
         result = await self._flow().async_step_reauth_confirm(
