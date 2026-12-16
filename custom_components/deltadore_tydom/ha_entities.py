@@ -3314,13 +3314,31 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
             and "ABSENCE" in local_mode_metadata.get("enum_values", [])
         ) or getattr(self._device, "localMode", None) == "ABSENCE"
 
+    def _can_clear_generic_absence(self) -> bool:
+        """Check that this generic profile advertises a safe way to leave Away."""
+        metadata = (self._device._metadata or {}).get("localMode", {})
+        return (
+            not self._device.is_area_trv
+            and not self._device.is_area_controlled
+            and not self._uses_local_mode
+            and not self._uses_local_mode_presets
+            and not self._is_filpilote
+            and isinstance(metadata, dict)
+            and {"r", "w"}.issubset(metadata.get("permission") or "")
+            and {"NORMAL", "ABSENCE"}.issubset(metadata.get("enum_values") or [])
+        )
+
     @property
     def preset_modes(self) -> list[str]:
         """Expose the standard Away preset when TYDOM reports absence mode."""
         modes = list(self._attr_preset_modes)
         if self._supports_absence_mode() and PRESET_AWAY not in modes:
             modes.append(PRESET_AWAY)
-        if modes and self._has_no_regul_preset and PRESET_NONE not in modes:
+        if (
+            modes
+            and (self._has_no_regul_preset or self._can_clear_generic_absence())
+            and PRESET_NONE not in modes
+        ):
             modes.append(PRESET_NONE)
         return modes
 
@@ -4172,6 +4190,14 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
                     )
             return
         if preset_mode == PRESET_NONE:
+            if (
+                self._can_clear_generic_absence()
+                and getattr(self._device, "localMode", None) == "ABSENCE"
+            ):
+                operation = self._device._tydom_client.put_devices_data(
+                    self._device._id, self._device._endpoint, "localMode", "NORMAL"
+                )
+                await self._async_track_command("preset_mode", preset_mode, operation)
             return
         tydom_preset = "ANTI_FROST" if preset_mode == PRESET_AWAY else preset_mode
         # Try to set comfortMode first
