@@ -12,8 +12,20 @@
                 }
             }
         },
+        "error": {
+            "unknown": "Er is een onbekende fout opgetreden",
+            "cannot_connect": "Kan geen verbinding maken met het apparaat"
+        },
         "abort": {
             "reconfigure_successful": "Herconfiguratie geslaagd"
+        }
+    },
+    "options": {
+        "error": {
+            "unknown": "Er is een onbekende fout opgetreden"
+        },
+        "abort": {
+            "config_entry_not_found": "Configuratie-item niet gevonden"
         }
     },
     "entity": {

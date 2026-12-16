@@ -12,8 +12,20 @@
                 }
             }
         },
+        "error": {
+            "unknown": "Ein unbekannter Fehler ist aufgetreten",
+            "cannot_connect": "Verbindung zum Gerät nicht möglich"
+        },
         "abort": {
             "reconfigure_successful": "Neukonfiguration erfolgreich"
+        }
+    },
+    "options": {
+        "error": {
+            "unknown": "Ein unbekannter Fehler ist aufgetreten"
+        },
+        "abort": {
+            "config_entry_not_found": "Konfigurationseintrag nicht gefunden"
         }
     },
     "entity": {

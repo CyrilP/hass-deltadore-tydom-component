@@ -12,8 +12,20 @@
                 }
             }
         },
+        "error": {
+            "unknown": "Wystąpił nieznany błąd",
+            "cannot_connect": "Nie można połączyć się z urządzeniem"
+        },
         "abort": {
             "reconfigure_successful": "Ponowna konfiguracja zakończona pomyślnie"
+        }
+    },
+    "options": {
+        "error": {
+            "unknown": "Wystąpił nieznany błąd"
+        },
+        "abort": {
+            "config_entry_not_found": "Nie znaleziono wpisu konfiguracji"
         }
     },
     "entity": {

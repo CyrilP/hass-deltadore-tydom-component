@@ -12,8 +12,20 @@
                 }
             }
         },
+        "error": {
+            "unknown": "Si è verificato un errore sconosciuto",
+            "cannot_connect": "Impossibile connettersi al dispositivo"
+        },
         "abort": {
             "reconfigure_successful": "Riconfigurazione completata"
+        }
+    },
+    "options": {
+        "error": {
+            "unknown": "Si è verificato un errore sconosciuto"
+        },
+        "abort": {
+            "config_entry_not_found": "Voce di configurazione non trovata"
         }
     },
     "entity": {

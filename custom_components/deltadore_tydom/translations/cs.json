@@ -122,6 +122,8 @@
             }
         },
         "error": {
+            "unknown": "Došlo k neznámé chybě",
+            "cannot_connect": "Nelze se připojit k zařízení",
             "already_configured": "Device is already configured",
             "invalid_host": "Hostname or IP is invalid",
             "invalid_macaddress": "MAC address is invalid",
@@ -181,10 +183,14 @@
             }
         },
         "error": {
+            "unknown": "Došlo k neznámé chybě",
             "invalid_refresh_interval": "Refresh interval is not valid",
             "invalid_zone_config": "Zone configuration is invalid. syntax is : zone_id_1,zone_id_2... Example: 1,2,4",
             "reload_error": "Error reloading devices",
             "hub_not_found": "Tydom hub not found"
+        },
+        "abort": {
+            "config_entry_not_found": "Položka konfigurace nebyla nalezena"
         }
     },
     "selector": {
