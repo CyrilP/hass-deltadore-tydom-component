@@ -43,7 +43,7 @@ Platform | Description
 `climate` | Controls heating, cooling and ventilation.
 `cover` | Controls shutters, blinds and awnings.
 `event` | Reports physical remote-control and wall-switch button presses.
-`light` | Controls lights and dimmers.
+`light` | Controls lights and dimmers, including colour and white temperature on bulbs which advertise them.
 `lock` | Controls a lock.
 `number` | Controls writable numeric settings exposed by a device.
 `scene` | Activates TYDOM scenes.
@@ -111,7 +111,7 @@ Alarm and safety | TYXAL+, CS8000, CSX40 and DFR TYXAL+ smoke detectors | Alarm 
 Climate and heating | Tybox 5101 with Typass ATL, Tywell Control, Tywell 2050, TRV 1.0 thermostatic radiator valves, TYXIA 1137, Calybox and RF 6600 FP | Area-backed climate control, temperatures, heating and cooling setpoints, operating modes, humidity, battery and capability-driven heating or pilot-wire commands where advertised.
 Energy monitoring | TYWATT 1000, TYWATT 2000 and TYWATT 5400 with EMIC; Delta Dore Easy Plug | Power, current and energy measurements, including heating, domestic hot water and cooling channels where advertised. Easy Plug endpoints which publish energy data also expose instantaneous power and cumulative energy for Home Assistant's Energy dashboard.
 Gates and garage doors | TYXIA 4620 dry-contact receivers, and gate or garage endpoints which advertise readable `level` feedback | Dry-contact receivers use a stateless toggle matching the open/stop/close pulse sequence. Feedback-capable endpoints expose a native cover with open/closed state and supported position feedback.
-Lighting and switching | TYXIA 4910 fixed-output and TYXIA 4940 dimming receivers configured under TYDOM's `Others` usage, TYXIA 6610, Delta Dore Easy Plug and compatible X3D equipment | Lights, brightness, switches and plugs according to the capabilities reported by the endpoint.
+Lighting and switching | TYXIA 4910 fixed-output and TYXIA 4940 dimming receivers configured under TYDOM's `Others` usage, TYXIA 6610, Delta Dore Easy Plug, compatible X3D equipment and Hue `LCA008` and `LCA016` Zigbee bulbs | Lights, brightness, colour and white temperature, switches and plugs according to the capabilities reported by the endpoint.
 Openings and covers | TYMOOV and Well'com roller shutters, BSO installations, Profalux `MOT-C1Z06F` and `MOT-C1Z10F` Zigbee shutters, TYXIA 5731 awnings, K-Line DVI openings and K-Line POD doors | Native covers with up, down, stop and position control where advertised; awning commands and positions are translated into Home Assistant open/close semantics; opening/contact state is exposed when feedback is supplied.
 Physical controls | TYXIA 2600 wall switches, TYXIA 1410 remote controls and TL 2000 Tyxal+ remote controls | Native Home Assistant button events for automations, with battery diagnostics where supplied.
 Sensors | Tysense Sun and Tysense Thermo/SE 2000 | Solar irradiance in W/m², outdoor temperature and associated diagnostics where supplied.
@@ -262,9 +262,21 @@ readable technical name until a matching label is added.
 
 The climate entity uses the device's current heating or cooling setpoint limits, including installer limits reported by TYDOM. Out-of-range temperatures are rejected before sending a command.
 
-The diagnostic **Command pending** binary sensor switches on when Home Assistant sends a mode, temperature or preset request. The climate entity keeps showing the values reported by the thermostat; completing the network send does not confirm the physical change. The indicator switches off when a subsequent TYDOM update reports the requested value, or if sending fails. Multiple outstanding requests are confirmed separately.
+General Off takes priority over zone controls. Whilst it is active, Home Assistant disables zone mode, preset and target-temperature changes; a zone request never restarts heating for the whole installation. Reactivate the general mode in TYDOM first. For zones controlled through `localMode`, the zone's Off state follows `localMode: STOP` or `ANTI_FROST`. A separate `thermicLevel: ANTI_FROST` on an enabled (`localMode: NORMAL`) zone keeps its Heat mode with an Idle action. Frost feedback is not shown as a normal heating target, including the misleading 30 °C value returned by some areas.
 
-After two minutes without matching feedback, the status becomes `unconfirmed` and the indicator stays on. This does not prove the command failed. There is no automatic resend. The requested values and `command_status` are also available as climate attributes. Pending requests are cleared when the integration is unloaded.
+If an enabled zone remains in frost protection after general heating resumes, an explicit Heat request can reuse its last confirmed heating target. This never changes the general mode or sends a default temperature. If no valid target has been received since startup or an inventory rebuild, choose one explicitly with `climate.set_temperature`. Actual temperature feedback is required to confirm that setpoint request.
+
+The diagnostic **Command pending** binary sensor switches on when Home Assistant sends a mode, temperature or preset request. For every climate entity, including heating and air conditioning, a requested target temperature is displayed immediately while awaiting confirmation. The actual target remains available in the `reported_temperature` climate attribute; completing the network send does not confirm the physical change. The indicator switches off when a subsequent TYDOM update reports the requested value, or if sending fails. Multiple outstanding requests are confirmed separately.
+
+Mode and preset requests publish their pending status through this diagnostic sensor without republishing the climate's unchanged mode or preset. The climate is updated when TYDOM supplies feedback or its displayed target temperature changes. For immediate command-status tracking, use the diagnostic sensor and its attributes; the climate tracking attributes reflect its latest published state.
+
+If sending fails, the displayed target returns to the latest value reported by TYDOM. After two minutes without matching feedback, the status becomes `unconfirmed`, the indicator switches off and the displayed target returns to the reported value. This does not prove the command failed; a later update can still confirm it. There is no automatic resend. The requested values and `command_status` are also available as climate attributes. Pending requests are cleared when the integration is unloaded.
+
+### General heating and air conditioning mode
+
+On supported gateways, **General climate mode** appears in the gateway device's **Controls** section. It is separate from every Tybox, Tywell Control and other zone climate entity. Available choices come from the gateway's capability list: Off, Heating, and Cooling, Fan only or Dry where supported. Away uses the separate general absence command; selecting a normal mode ends general absence first. Existing timed absences are reported without changing their deadline.
+
+The control follows the gateway's reported state. Mixed is an aggregate display state, not a command and is never sent as a heating or cooling instruction. General requests use the gateway resources directly; they do not rewrite zone temperatures or send a batch of per-zone commands. Firmware without these optional resources does not gain a misleading general control.
 
 ### Diagnostic entities
 
@@ -699,6 +711,8 @@ useful in Home Assistant:
 - `deltadore_tydom.acknowledge_events` acknowledges pending alarm events;
 - `deltadore_tydom.get_open_issues` returns the exact products currently
   reported by the alarm central as preventing normal arming;
+- `deltadore_tydom.get_product_defects` lists the products currently in
+  fault, in tamper alarm or inactive, as reported by the alarm central;
 - `deltadore_tydom.force_arm` explicitly arms a configured Away, Home or Night
   mode when normal arming was refused because of defects;
 - `deltadore_tydom.get_alarm_products` lists configured products and zones;
@@ -803,6 +817,40 @@ When TYDOM reports the actor for an alarm transition, the alarm entity exposes
 `changed_by` with the user-code or product name and `changed_by_type` with
 either `access_code` or `product`. These attributes describe the latest
 reported arm or disarm transition.
+
+### Product defects
+
+`deltadore_tydom.get_product_defects` is read-only. It asks the alarm central
+which products are behind the global defect sensors, for example which
+detector or keypad has a low battery when `systbatterydefect` is on.
+
+The `defect_type` field selects the list read from the central:
+
+- `CURRENT_DEFECTS` (default): products with a current defect, such as a low
+  battery;
+- `AUTOPROTECTION`: products in tamper alarm;
+- `INACTIVE_PRODUCTS`: products the central considers inactive.
+
+```yaml
+action: deltadore_tydom.get_product_defects
+target:
+  entity_id: alarm_control_panel.tyxal_alarm
+data:
+  defect_type: CURRENT_DEFECTS
+response_variable: defects
+```
+
+The response is grouped by alarm entity, like `get_events`. Each product entry
+contains `id`, `name`, `name_custom`, `name_standard`, `number`, `type_short`,
+`type_long` and `zone` when the central provides them. All other values are
+kept unchanged under `details`, for example `details.defects: ["pile"]`, because
+the record layout is not documented. An error returned by the central remains
+visible in `details.error`. An empty list means that the central replied and
+reports no product. The action fails instead of returning an empty list when
+the alarm endpoint is unknown, when the central does not reply, or when the
+list cannot be read completely. Records are read 50 at a time, the maximum
+number of products a CS 8000 TYXAL+ central accepts; if the central announces
+more (`nbElemTot`), the following pages are requested.
 
 ## TYDOM programme snapshot — experimental, read-only
 

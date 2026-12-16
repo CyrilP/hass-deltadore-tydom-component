@@ -73,6 +73,7 @@ from .ha_entities import (
     HADeviceRemovalButton,
     HAGroupableProductFinalizeAssociationButton,
     HAGatewayAssociationCategorySelect,
+    HAGatewayGeneralClimateSelect,
     HAGatewayAssociationChannelSelect,
     HAGatewayAssociationGuideButton,
     HAGatewayAssociationNameText,
@@ -1978,6 +1979,8 @@ class Hub:
 
         self.online = True
         self._reload_button_created = False
+        self._general_climate_created = False
+        self._tydom_client.general_climate.add_listener(self._general_climate_updated)
         self._inventory_syncing = False
         self._inventory_sync_error: str | None = None
         self._association_controls_created = False
@@ -2106,6 +2109,10 @@ class Hub:
                     "Timed out closing Tydom websocket after credential test"
                 )
 
+    def _general_climate_updated(self) -> None:
+        """Create the gateway control when the optional feature is advertised."""
+        self.ready()
+
     def ready(self) -> bool:
         """Check if we're ready to work."""
         # and self.add_alarm_callback is not None
@@ -2161,7 +2168,19 @@ class Hub:
             self.add_text_callback([HAGatewayAssociationNameText(self)])
             self._association_controls_created = True
             LOGGER.debug("Gateway product-association controls created")
+        if is_ready:
+            self._ensure_general_climate_control()
         return is_ready
+
+    def _ensure_general_climate_control(self) -> None:
+        """Create the general control once per inventory lifecycle."""
+        if (
+            self.add_select_callback is not None
+            and not self._general_climate_created
+            and self._tydom_client.general_climate.support
+        ):
+            self.add_select_callback([HAGatewayGeneralClimateSelect(self)])
+            self._general_climate_created = True
 
     @property
     def association_categories(self) -> tuple[str, ...]:
@@ -2775,6 +2794,18 @@ class Hub:
                                     stored_type=stored_device.device_type,
                                     promoted_type=device.device_type,
                                 )
+                                if (
+                                    isinstance(device, TydomBoiler)
+                                    and device.device_type == "hvac"
+                                    and isinstance(
+                                        self.ha_devices.get(device.device_id), HASensor
+                                    )
+                                ):
+                                    # A full state can precede /devices/meta. The
+                                    # already-created generic sensors still hold
+                                    # the previous object, so preserve its shared
+                                    # state and callbacks when climate appears.
+                                    await device.retain_hvac_sensor_state(stored_device)
                                 self.devices[device.device_id] = device
                                 await self.create_ha_device(device)
                                 continue
@@ -2930,13 +2961,37 @@ class Hub:
     async def _create_boiler_device(self, device: TydomBoiler) -> None:
         """Create boiler/climate device."""
         LOGGER.debug("Create boiler %s", device.device_id)
+        # HVAC radiators were previously generic sensors. Keep their old
+        # primary sensor's unique ID so dashboards and automations survive the
+        # addition of the climate entity. It must not replace climate as the
+        # protocol device's primary HA entity.
+        previous = self.ha_devices.get(device.device_id)
+        existing_legacy_sensor = (
+            previous
+            if device.device_type == "hvac" and isinstance(previous, HASensor)
+            else None
+        )
+        if existing_legacy_sensor is not None:
+            existing_legacy_sensor._set_primary = False
+        legacy_sensor = (
+            HASensor(device, self._hass, set_primary=False)
+            if device.device_type == "hvac" and existing_legacy_sensor is None
+            else None
+        )
         ha_device = HaClimate(device, self._hass)
+        if existing_legacy_sensor is not None:
+            ha_device._registered_sensors.extend(
+                existing_legacy_sensor._registered_sensors
+            )
         self.ha_devices[device.device_id] = ha_device
         if self.add_climate_callback is not None:
             self.add_climate_callback([ha_device])
         if device.is_area_trv and self.add_button_callback is not None:
             self.add_button_callback([HACancelBoostButton(device, self._hass)])
-        self._add_discovered_entities(ha_device.get_sensors())
+        self._add_discovered_entities(
+            ([legacy_sensor] if legacy_sensor is not None else [])
+            + ha_device.get_sensors()
+        )
 
     async def _create_window_device(self, device: TydomWindow) -> None:
         """Create window device (cover if motorized, else binary_sensor)."""
@@ -3577,7 +3632,10 @@ class Hub:
             if entity_id is None:
                 continue
             entry = registry.async_get(entity_id)
-            if entry is not None and entry.disabled_by is not None:
+            if (
+                entry is not None
+                and entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+            ):
                 registry.async_update_entity(entity_id, disabled_by=None)
 
     async def _remove_product_association_and_reload(self, device) -> None:
@@ -3939,6 +3997,7 @@ class Hub:
         self._twc_cover_entities.clear()
         # Réinitialiser le flag pour recréer le bouton après le rechargement
         self._reload_button_created = False
+        self._general_climate_created = False
         self._association_controls_created = False
         self._association_controls.clear()
         self._refresh_energy_buttons_created.clear()
@@ -4005,6 +4064,10 @@ class Hub:
             )
             self.add_text_callback([HAGatewayAssociationNameText(self)])
             self._association_controls_created = True
+
+        # Registry removal above also removes gateway controls. General state
+        # may be unchanged, so no new feedback callback will recreate this one.
+        self._ensure_general_climate_control()
 
         LOGGER.info(
             "Rechargement terminé, les nouveaux appareils seront découverts automatiquement"

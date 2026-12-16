@@ -1,6 +1,7 @@
 """Tests for Tydom protocol response handling."""
 
 import asyncio
+import json
 import importlib.util
 from pathlib import Path
 import sys
@@ -70,6 +71,7 @@ TydomLight = devices_module.TydomLight
 TydomEnergy = devices_module.TydomEnergy
 TydomAlarm = devices_module.TydomAlarm
 TydomOpenIssuesNotReadyError = devices_module.TydomOpenIssuesNotReadyError
+TydomProductDefectsError = devices_module.TydomProductDefectsError
 
 for name, original in _original_modules.items():
     if original is _MISSING:
@@ -418,9 +420,7 @@ class ProtocolResponseTests(IsolatedAsyncioTestCase):
         client._zone_night = "1,3"
         client._zone_away = "1,2,3"
         client.put_alarm_cdata = AsyncMock()
-        alarm = TydomAlarm(
-            client, "10_20", "20", "Alarm", "alarm", "10", {}, data
-        )
+        alarm = TydomAlarm(client, "10_20", "20", "Alarm", "alarm", "10", {}, data)
         return alarm, client
 
     async def test_alarm_profile_reduction_disables_only_surplus_zones(self) -> None:
@@ -489,9 +489,7 @@ class ProtocolResponseTests(IsolatedAsyncioTestCase):
 
     async def test_alarm_profile_uses_updated_integration_configuration(self) -> None:
         """Profile calculations must use current integration option values."""
-        alarm, client = self._profile_alarm(
-            {"zone1State": "ON", "zone2State": "OFF"}
-        )
+        alarm, client = self._profile_alarm({"zone1State": "ON", "zone2State": "OFF"})
         client._zone_home = "2"
 
         await alarm.alarm_arm_home("123456")
@@ -554,9 +552,7 @@ class ProtocolResponseTests(IsolatedAsyncioTestCase):
 
         await alarm.alarm_disarm("unused-code")
 
-        client.put_devices_data.assert_awaited_once_with(
-            "20", "10", "alarmCmd", "OFF"
-        )
+        client.put_devices_data.assert_awaited_once_with("20", "10", "alarmCmd", "OFF")
         client.put_alarm_cdata.assert_not_awaited()
 
     async def test_legacy_global_arm_uses_regular_data(self) -> None:
@@ -565,9 +561,7 @@ class ProtocolResponseTests(IsolatedAsyncioTestCase):
 
         await alarm.alarm_arm_away("unused-code")
 
-        client.put_devices_data.assert_awaited_once_with(
-            "20", "10", "alarmCmd", "ON"
-        )
+        client.put_devices_data.assert_awaited_once_with("20", "10", "alarmCmd", "ON")
         client.put_alarm_cdata.assert_not_awaited()
 
     async def test_legacy_partial_arm_retains_cdata_part_command(self) -> None:
@@ -736,7 +730,9 @@ class ProtocolResponseTests(IsolatedAsyncioTestCase):
         )
         callback.assert_called_once_with()
 
-    async def test_open_issues_return_the_products_reported_by_the_central(self) -> None:
+    async def test_open_issues_return_the_products_reported_by_the_central(
+        self,
+    ) -> None:
         """OPEN_ISSUES must retain only dashboard-safe product metadata."""
         client = MagicMock()
         client.get_historic_cdata = AsyncMock(
@@ -805,6 +801,192 @@ class ProtocolResponseTests(IsolatedAsyncioTestCase):
             "20", "10", "OPEN_ISSUES", nbElement=50, log_timeout=False, timeout=10.0
         )
         callback.assert_called_once_with()
+
+    async def test_product_defects_keep_product_and_details(self) -> None:
+        """CURRENT_DEFECTS records keep product metadata and every other value."""
+        client = MagicMock()
+        client.get_historic_cdata = AsyncMock(
+            return_value=[
+                {
+                    "values": {
+                        "step": 0,
+                        "index": 0,
+                        "nbElemTot": 2,
+                        "product": {
+                            "id": 4,
+                            "nameCustom": "CLT0755C",
+                            "typeShort": "CLT",
+                            "typeLong": "CLT 8000",
+                            "privateRadioIdentifier": "hidden",
+                        },
+                        "defects": ["BATTERY"],
+                    }
+                },
+                {
+                    "values": {
+                        "product": {
+                            "id": 2,
+                            "nameStd": "ENTRY",
+                            "number": 1,
+                            "zone": 7,
+                        },
+                        "defects": ["BATTERY"],
+                    }
+                },
+                {"EOR": True},
+            ]
+        )
+        alarm = TydomAlarm(client, "10_20", "20", "Alarm", "alarm", "10", {}, {})
+
+        result = await alarm.get_product_defects("CURRENT_DEFECTS", timeout=10.0)
+
+        self.assertEqual(
+            result,
+            [
+                {
+                    "id": 4,
+                    "name": "CLT0755C",
+                    "name_custom": "CLT0755C",
+                    "type_short": "CLT",
+                    "type_long": "CLT 8000",
+                    "details": {"defects": ["BATTERY"]},
+                },
+                {
+                    "id": 2,
+                    "name": "ENTRY",
+                    "name_standard": "ENTRY",
+                    "number": 1,
+                    "zone": 7,
+                    "details": {"defects": ["BATTERY"]},
+                },
+            ],
+        )
+        client.get_historic_cdata.assert_awaited_once_with(
+            "20", "10", "CURRENT_DEFECTS", nbElement=50, log_timeout=True, timeout=10.0
+        )
+
+    async def test_product_defects_expose_central_error(self) -> None:
+        """An error reply stays visible instead of looking like an empty list."""
+        client = MagicMock()
+        client.get_historic_cdata = AsyncMock(
+            return_value=[{"values": {"error": "error detected"}}, {"EOR": True}]
+        )
+        alarm = TydomAlarm(client, "10_20", "20", "Alarm", "alarm", "10", {}, {})
+
+        result = await alarm.get_product_defects("AUTOPROTECTION")
+
+        self.assertEqual(result, [{"details": {"error": "error detected"}}])
+
+    async def test_product_defects_empty_reply_is_an_empty_list(self) -> None:
+        """A reply holding only the end-of-records marker means no product."""
+        client = MagicMock()
+        client.get_historic_cdata = AsyncMock(return_value=[{"EOR": True}])
+        alarm = TydomAlarm(client, "10_20", "20", "Alarm", "alarm", "10", {}, {})
+
+        self.assertEqual(await alarm.get_product_defects("INACTIVE_PRODUCTS"), [])
+
+    async def test_product_defects_without_endpoint_raise(self) -> None:
+        """A missing alarm endpoint must not look like an empty list."""
+        client = MagicMock()
+        client.get_historic_cdata = AsyncMock()
+        alarm = TydomAlarm(client, "10_20", "20", "Alarm", "alarm", None, {}, {})
+
+        with self.assertRaises(TydomProductDefectsError):
+            await alarm.get_product_defects()
+        client.get_historic_cdata.assert_not_awaited()
+
+    async def test_product_defects_without_reply_raise(self) -> None:
+        """A missing central reply must not look like an empty list."""
+        client = MagicMock()
+        client.get_historic_cdata = AsyncMock(return_value=None)
+        alarm = TydomAlarm(client, "10_20", "20", "Alarm", "alarm", "10", {}, {})
+
+        with self.assertRaises(TydomProductDefectsError):
+            await alarm.get_product_defects()
+
+    async def test_product_defects_read_every_page(self) -> None:
+        """Records beyond the first page are requested from where it stopped."""
+        client = MagicMock()
+        client.get_historic_cdata = AsyncMock(
+            side_effect=[
+                [
+                    {"values": {"index": 0, "nbElemTot": 3, "product": {"id": 1}}},
+                    {"values": {"index": 1, "nbElemTot": 3, "product": {"id": 2}}},
+                    {"EOR": True},
+                ],
+                [
+                    {"values": {"index": 2, "nbElemTot": 3, "product": {"id": 3}}},
+                    {"EOR": True},
+                ],
+            ]
+        )
+        alarm = TydomAlarm(client, "10_20", "20", "Alarm", "alarm", "10", {}, {})
+
+        result = await alarm.get_product_defects("CURRENT_DEFECTS")
+
+        self.assertEqual(result, [{"id": 1}, {"id": 2}, {"id": 3}])
+        self.assertEqual(client.get_historic_cdata.await_count, 2)
+        self.assertEqual(
+            client.get_historic_cdata.await_args_list[1].kwargs["indexStart"], 2
+        )
+
+    async def test_product_defects_incomplete_list_raise(self) -> None:
+        """A page that brings nothing new must not return a truncated list."""
+        client = MagicMock()
+        client.get_historic_cdata = AsyncMock(
+            side_effect=[
+                [
+                    {"values": {"index": 0, "nbElemTot": 3, "product": {"id": 1}}},
+                    {"EOR": True},
+                ],
+                [{"EOR": True}],
+            ]
+        )
+        alarm = TydomAlarm(client, "10_20", "20", "Alarm", "alarm", "10", {}, {})
+
+        with self.assertRaises(TydomProductDefectsError):
+            await alarm.get_product_defects("CURRENT_DEFECTS")
+
+    async def test_product_defects_repeated_page_raise(self) -> None:
+        """A repeated page must not be counted twice nor hide a missing index."""
+        first_page = [
+            {"values": {"index": 0, "nbElemTot": 3, "product": {"id": 1}}},
+            {"values": {"index": 1, "nbElemTot": 3, "product": {"id": 2}}},
+            {"EOR": True},
+        ]
+        client = MagicMock()
+        client.get_historic_cdata = AsyncMock(side_effect=[first_page, first_page])
+        alarm = TydomAlarm(client, "10_20", "20", "Alarm", "alarm", "10", {}, {})
+
+        with self.assertRaises(TydomProductDefectsError):
+            await alarm.get_product_defects("CURRENT_DEFECTS")
+        self.assertEqual(client.get_historic_cdata.await_count, 2)
+
+    async def test_product_defects_missing_index_raise(self) -> None:
+        """Reaching nbElemTot with a gap in the indexes is still incomplete."""
+        client = MagicMock()
+        client.get_historic_cdata = AsyncMock(
+            return_value=[
+                {"values": {"index": 0, "nbElemTot": 3, "product": {"id": 1}}},
+                {"values": {"index": 1, "nbElemTot": 3, "product": {"id": 2}}},
+                {"values": {"index": 3, "nbElemTot": 3, "product": {"id": 4}}},
+                {"EOR": True},
+            ]
+        )
+        alarm = TydomAlarm(client, "10_20", "20", "Alarm", "alarm", "10", {}, {})
+
+        with self.assertRaises(TydomProductDefectsError):
+            await alarm.get_product_defects("CURRENT_DEFECTS")
+
+    async def test_product_defects_reject_unknown_view(self) -> None:
+        """Only the documented read-only defect views can be requested."""
+        client = MagicMock()
+        client.get_historic_cdata = AsyncMock()
+        alarm = TydomAlarm(client, "10_20", "20", "Alarm", "alarm", "10", {}, {})
+
+        with self.assertRaises(ValueError):
+            await alarm.get_product_defects("ALL")
+        client.get_historic_cdata.assert_not_awaited()
 
     async def test_open_issues_does_not_replace_cache_with_central_error(self) -> None:
         """A temporary OPEN_ISSUES error must be retried by the alarm entity."""
@@ -918,6 +1100,211 @@ class ProtocolResponseTests(IsolatedAsyncioTestCase):
 
         self.assertTrue(completion_event.is_set())
         self.assertNotIn("request-1", handler._cdata_poll_events)
+
+    async def test_tracked_alarm_cdata_get_ignores_empty_ack(self) -> None:
+        """CS8000 acks GET cdata with an empty 200 before the label data."""
+        handler = MessageHandler(MagicMock(), b"")
+        handler.get_type_from_id = MagicMock(return_value="alarm")
+        handler.get_name_from_id = MagicMock(return_value="Alarm")
+        reply_event = asyncio.Event()
+        transaction_id, _ = handler.prepare_request(
+            "GET",
+            "/devices/20/endpoints/10/cdata?name=label",
+            headers={"Transac-Id": "request-1"},
+            reply_event=reply_event,
+        )
+
+        await handler.route_response(
+            b"HTTP/1.1 200 OK\r\n"
+            b"Uri-Origin: /devices/20/endpoints/10/cdata\r\n"
+            b"Content-Type: application/json\r\n"
+            b"Content-Length: 0\r\n"
+            b"Transac-Id: request-1\r\n\r\n"
+        )
+        self.assertFalse(reply_event.is_set())
+
+        envelope = {"id": 20, "endpoints": [{"id": 10, "error": 0, "cdata": []}]}
+        envelope["endpoints"][0]["cdata"] = [
+            {"name": "label", "values": {"products": [{"id": 0}], "zones": []}}
+        ]
+        await handler.parse_devices_cdata([envelope], transaction_id)
+        envelope["endpoints"][0]["cdata"] = [{"EOR": True}]
+        await handler.parse_devices_cdata([envelope], transaction_id)
+
+        self.assertTrue(reply_event.is_set())
+        self.assertEqual(handler.get_reply("request-1")["events"][0]["name"], "label")
+        self.assertNotIn("request-1", handler._cdata_get_transactions)
+
+    async def test_tracked_alarm_history_waits_for_eor(self) -> None:
+        """Streamed histo messages must not complete as one raw document."""
+        handler = MessageHandler(MagicMock(), b"")
+        handler.get_type_from_id = MagicMock(return_value="alarm")
+        handler.get_name_from_id = MagicMock(return_value="Alarm")
+        reply_event = asyncio.Event()
+        handler.prepare_request(
+            "GET",
+            "/devices/20/endpoints/10/cdata?name=histo&type=EVENTS",
+            headers={"Transac-Id": "request-3"},
+            reply_event=reply_event,
+        )
+
+        def push(cdata: dict) -> bytes:
+            body = json.dumps(
+                [{"id": 20, "endpoints": [{"id": 10, "error": 0, "cdata": [cdata]}]}]
+            ).encode()
+            return (
+                b"PUT /devices/cdata HTTP/1.1\r\n"
+                b"content-type: application/json\r\n"
+                b"Transac-Id: request-3\r\n"
+                b"Content-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body
+            )
+
+        await handler.route_response(
+            b"HTTP/1.1 200 OK\r\n"
+            b"Uri-Origin: /devices/20/endpoints/10/cdata\r\n"
+            b"Content-Type: application/json\r\n"
+            b"Content-Length: 0\r\n"
+            b"Transac-Id: request-3\r\n\r\n"
+        )
+        for index in (0, 1):
+            await handler.route_response(
+                push(
+                    {
+                        "name": "histo",
+                        "values": {
+                            "index": index,
+                            "event": {"name": "refusMiseEnMarche"},
+                        },
+                    }
+                )
+            )
+            self.assertFalse(reply_event.is_set())
+
+        await handler.route_response(push({"EOR": True}))
+
+        self.assertTrue(reply_event.is_set())
+        events = handler.get_reply("request-3")["events"]
+        self.assertEqual([e["values"]["index"] for e in events], [0, 1])
+        self.assertNotIn("request-3", handler._cdata_get_transactions)
+
+    async def test_tracked_alarm_cdata_get_accepts_direct_reply(self) -> None:
+        """A gateway may answer GET cdata with one complete JSON document."""
+        handler = MessageHandler(MagicMock(), b"")
+        reply_event = asyncio.Event()
+        handler.prepare_request(
+            "GET",
+            "/devices/20/endpoints/10/cdata?name=label",
+            headers={"Transac-Id": "request-4"},
+            reply_event=reply_event,
+        )
+        body = json.dumps(
+            {"name": "label", "values": {"products": [{"id": 0}], "zones": []}}
+        ).encode()
+
+        await handler.route_response(
+            b"HTTP/1.1 200 OK\r\n"
+            b"Uri-Origin: /devices/20/endpoints/10/cdata\r\n"
+            b"Content-Type: application/json\r\n"
+            b"Content-Length: " + str(len(body)).encode() + b"\r\n"
+            b"Transac-Id: request-4\r\n\r\n" + body
+        )
+
+        self.assertTrue(reply_event.is_set())
+        self.assertNotIn("request-4", handler._cdata_get_transactions)
+        events = handler.get_reply("request-4")["events"]
+        self.assertEqual(events[0]["name"], "label")
+        self.assertEqual(events[0]["values"]["products"], [{"id": 0}])
+
+    async def test_tracked_alarm_cdata_endpoint_error_fails_request(self) -> None:
+        """An endpoint error resolves the tracked read with an error."""
+        handler = MessageHandler(MagicMock(), b"")
+        handler.get_type_from_id = MagicMock(return_value="alarm")
+        handler.get_name_from_id = MagicMock(return_value="Alarm")
+        reply_event = asyncio.Event()
+        transaction_id, _ = handler.prepare_request(
+            "GET",
+            "/devices/20/endpoints/10/cdata?name=label",
+            headers={"Transac-Id": "request-5"},
+            reply_event=reply_event,
+        )
+
+        await handler.parse_devices_cdata(
+            [{"id": 20, "endpoints": [{"id": 10, "error": 1, "cdata": []}]}],
+            transaction_id,
+        )
+
+        self.assertTrue(reply_event.is_set())
+        error = handler.get_reply_error("request-5")
+        self.assertIsNotNone(error)
+        self.assertIn("error 1", error)
+        self.assertIsNone(handler.get_reply("request-5"))
+        self.assertNotIn("request-5", handler._end_reply_events)
+        self.assertNotIn("request-5", handler._cdata_get_transactions)
+
+    async def test_tracked_alarm_cdata_empty_eor_completes_empty(self) -> None:
+        """EOR without data completes the read with no events after the grace."""
+        handler = MessageHandler(MagicMock(), b"")
+        handler.get_type_from_id = MagicMock(return_value="alarm")
+        handler.get_name_from_id = MagicMock(return_value="Alarm")
+        reply_event = asyncio.Event()
+        transaction_id, _ = handler.prepare_request(
+            "GET",
+            "/devices/20/endpoints/10/cdata?name=histo&type=EVENTS",
+            headers={"Transac-Id": "request-6"},
+            reply_event=reply_event,
+        )
+
+        await handler.parse_devices_cdata(
+            [
+                {
+                    "id": 20,
+                    "endpoints": [{"id": 10, "error": 0, "cdata": [{"EOR": True}]}],
+                }
+            ],
+            transaction_id,
+        )
+        await asyncio.wait_for(reply_event.wait(), timeout=1)
+
+        self.assertEqual(handler.get_reply("request-6")["events"], [])
+        self.assertNotIn("request-6", handler._cdata_get_transactions)
+
+    async def test_tracked_cdata_get_timeout_cleanup(self) -> None:
+        """Removing a timed-out GET cdata request forgets its tracking."""
+        handler = MessageHandler(MagicMock(), b"")
+        handler.prepare_request(
+            "GET",
+            "/devices/20/endpoints/10/cdata?name=label",
+            headers={"Transac-Id": "request-7"},
+            reply_event=asyncio.Event(),
+        )
+        self.assertIn("request-7", handler._cdata_get_transactions)
+
+        handler.remove_reply("request-7")
+
+        self.assertNotIn("request-7", handler._cdata_get_transactions)
+        self.assertNotIn("request-7", handler._end_reply_events)
+
+    async def test_tracked_cdata_put_still_completes_on_empty_ack(self) -> None:
+        """Only GET cdata requests wait past the empty acknowledgment."""
+        handler = MessageHandler(MagicMock(), b"")
+        reply_event = asyncio.Event()
+        handler.prepare_request(
+            "PUT",
+            "/devices/20/endpoints/10/cdata?name=zoneLabel",
+            body={"id": 1},
+            headers={"Transac-Id": "request-2"},
+            reply_event=reply_event,
+        )
+
+        await handler.route_response(
+            b"HTTP/1.1 200 OK\r\n"
+            b"Uri-Origin: /devices/20/endpoints/10/cdata\r\n"
+            b"Content-Type: application/json\r\n"
+            b"Content-Length: 0\r\n"
+            b"Transac-Id: request-2\r\n\r\n"
+        )
+
+        self.assertTrue(reply_event.is_set())
 
     async def test_empty_devices_response_is_a_valid_inventory(self) -> None:
         """An empty TYDOM inventory must not be reported as an unknown message."""
@@ -1312,6 +1699,105 @@ class ProtocolResponseTests(IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(devices, [])
+
+    async def test_legacy_history_polling_excludes_modern_meters(self) -> None:
+        """Poll legacy history only when no modern energy command is present."""
+        history = {
+            "name": "energyHisto",
+            "parameters": [{"name": "dest", "enum_values": ["ELEC_TOTAL"]}],
+        }
+        modern = {
+            "name": "energyIndex",
+            "parameters": [{"name": "dest", "enum_values": ["ELEC_TOTAL"]}],
+        }
+        for commands, expected in (([history], True), ([history, modern], False)):
+            with self.subTest(commands=commands):
+                client = MagicMock()
+                handler = MessageHandler(client, b"")
+                await handler.parse_cmeta_data(
+                    [{"id": 10, "endpoints": [{"id": 20, "cmetadata": commands}]}], None
+                )
+                urls = [
+                    item.args[0]
+                    for item in client.add_poll_device_url_5m.call_args_list
+                ]
+                self.assertEqual(
+                    any("name=energyHisto" in url for url in urls), expected
+                )
+                if modern in commands:
+                    self.assertTrue(any("name=energyIndex" in url for url in urls))
+
+    async def test_legacy_cdata_is_decoded_only_for_legacy_history(self) -> None:
+        """Legacy history counters work; modern history and sample lists stay ignored."""
+        handler_module.device_name["20_10"] = "TYWATT"
+        handler_module.device_type["20_10"] = "conso"
+        element = {
+            "name": "energyHisto",
+            "status": "OK",
+            "parameters": {"dest": "ELEC_TOTAL"},
+            "values": {"counter": 1234},
+        }
+        message = [
+            {"id": 10, "endpoints": [{"id": 20, "error": 0, "cdata": [element]}]}
+        ]
+        handler = MessageHandler(MagicMock(), b"")
+        handler_module.device_command_metadata["20_10"] = {"energyHisto": {}}
+        devices = await handler.parse_devices_cdata(message)
+        self.assertEqual(devices[0].energyHisto_ELEC_TOTAL, 1234)
+        handler_module.device_command_metadata["20_10"]["energyIndex"] = {}
+        self.assertEqual(await handler.parse_devices_cdata(message), [])
+        element["values"] = {"samples": [1, 2]}
+        handler_module.device_command_metadata["20_10"] = {"energyHisto": {}}
+        self.assertEqual(await handler.parse_devices_cdata(message), [])
+
+    def test_legacy_values_keep_their_shapes_and_reject_invalid_values(self) -> None:
+        """Legacy counters and numeric periods preserve their original attributes."""
+        parse = handler_module._parse_energy_cdata_element
+        self.assertEqual(
+            parse(
+                {
+                    "name": "legacy",
+                    "parameters": {"dest": "ELEC_TOTAL"},
+                    "values": {"counter": 14},
+                }
+            ),
+            {"legacy_ELEC_TOTAL": 14},
+        )
+        self.assertEqual(
+            parse(
+                {
+                    "name": "legacy",
+                    "parameters": {"period": "YEAR"},
+                    "values": {
+                        "ELEC_HEATING": 12,
+                        "date": "2026-01-01",
+                        "ELEC_INVALID": True,
+                    },
+                }
+            ),
+            {"legacy_ELEC_HEATING": 12},
+        )
+        self.assertEqual(
+            parse(
+                {
+                    "name": "legacy",
+                    "status": "error",
+                    "parameters": {"dest": "ELEC_TOTAL"},
+                    "values": {"counter": 14},
+                }
+            ),
+            {},
+        )
+        self.assertEqual(
+            parse(
+                {
+                    "name": "legacy",
+                    "parameters": {"dest": "TEMP_OUTDOOR"},
+                    "values": {"counter": 14},
+                }
+            ),
+            {},
+        )
 
 
 if __name__ == "__main__":

@@ -42,8 +42,9 @@ _TUTORIAL_PREFIX_MODELS = {
 }
 
 _TYWELL_CONTROL_TYPES = {
-    "re2020ControlBoiler",
-    "re2020ControlPassive",
+    "re2020controlboiler",
+    "re2020controlpassive",
+    "re2020controller",
 }
 
 _TYWELL_CONTROL_MODELS = {
@@ -64,6 +65,11 @@ _TYWELL_CONTROL_SENSOR_ATTRIBUTES = {
 }
 
 
+def is_tywell_control_type(device_type: str | None) -> bool:
+    """Return whether the endpoint is one of TYDOM's RE2020 controllers."""
+    return str(device_type or "").strip().casefold() in _TYWELL_CONTROL_TYPES
+
+
 def is_physical_tywell_control_profile(
     tutorial_id: str | None,
     device_type: str | None,
@@ -72,23 +78,23 @@ def is_physical_tywell_control_profile(
 ) -> bool:
     """Return whether descriptors identify a physical Tywell wall controller.
 
-    A controller may be advertised as either a passive endpoint or an unlinked
-    boiler endpoint depending on how it is associated with the heating system.
-    Prefer Delta Dore's explicit tutorial identifier and retain the established
-    capability fallback for older configurations.
+    TYDOM may describe the same wall controller with different endpoint types
+    depending on its configuration. Prefer explicit Delta Dore model metadata,
+    then retain the capability fallback for older installations.
     """
-    if device_type not in _TYWELL_CONTROL_TYPES:
-        return False
-
-    if device_type == "re2020ControlPassive":
-        return True
-
     tutorial = str(tutorial_id or "").strip().casefold()
     if tutorial in _TYWELL_CONTROL_TUTORIALS:
         return True
 
     product_name = str((data or {}).get("productName", "")).strip().casefold()
     if product_name in _TYWELL_CONTROL_MODELS:
+        return True
+
+    normalized_type = str(device_type or "").strip().casefold()
+    if normalized_type not in _TYWELL_CONTROL_TYPES:
+        return False
+
+    if normalized_type in {"re2020controlpassive", "re2020controller"}:
         return True
 
     attributes = set(metadata or {}) | set(data or {})
@@ -279,6 +285,10 @@ class TydomOpenIssuesNotReadyError(Exception):
     """Raised when the central has not yet recorded its open-issues history."""
 
 
+class TydomProductDefectsError(Exception):
+    """Raised when a product defect list cannot be read completely."""
+
+
 # Import TydomGroup at the end to avoid circular import
 
 
@@ -349,14 +359,24 @@ class TydomDevice:
         return self._endpoint
 
     @property
+    def source_device_id(self) -> str:
+        """Return the physical device identifier represented by this endpoint."""
+        return self.device_id
+
+    @property
+    def source_device_name(self) -> str:
+        """Return the physical device name represented by this endpoint."""
+        return self.device_name
+
+    @property
     def registry_device_id(self) -> str:
         """Return the physical device identifier used by Home Assistant."""
-        return str(getattr(self, "_registry_device_id", self._uid))
+        return str(getattr(self, "_registry_device_id", self.source_device_id))
 
     @property
     def registry_device_name(self) -> str:
         """Return the physical device name used by Home Assistant."""
-        return str(getattr(self, "_registry_device_name", self._name))
+        return str(getattr(self, "_registry_device_name", self.source_device_name))
 
     @property
     def registry_device_targets(self) -> tuple[tuple[str, str], ...]:
@@ -407,7 +427,7 @@ class TydomDevice:
         if self._type in {
             "re2020ControlPassive",
             "re2020ControlBoiler",
-        } and hasattr(self, "battLevel"):
+        } and (hasattr(self, "battLevel") or "battLevel" in (self._metadata or {})):
             return {"battLevel"}
         return set()
 
@@ -529,8 +549,12 @@ class TydomShutter(TydomDevice):
 
     async def set_position(self, position: int) -> None:
         """Set cover to the given position."""
-        # Validate value with metadata
-        is_valid, error_msg = validate_value_with_metadata(self, "position", position)
+        # Cover positions are percentage targets. A coarse gateway step (for
+        # example, 100) must not prevent intermediate targets such as 25%.
+        # Keep the metadata type and min/max checks, but ignore its step here.
+        is_valid, error_msg = validate_value_with_metadata(
+            self, "position", position, ignore_step=True
+        )
         if not is_valid:
             from homeassistant.exceptions import HomeAssistantError
 
@@ -669,11 +693,29 @@ class TydomRemoteControl(TydomDevice):
 class TydomBoiler(TydomDevice):
     """Represents a Boiler."""
 
+    async def retain_hvac_sensor_state(self, previous: TydomDevice) -> None:
+        """Share a late-promoted hvac endpoint's state with its existing sensors.
+
+        The previous generic entities hold a reference to the old object. Both
+        objects must see the same values and callback set after promotion so
+        those entities keep updating while the climate uses TydomBoiler methods.
+        """
+        await previous.update_device(self)
+        previous._metadata = self._metadata
+        self.__dict__ = previous.__dict__
+
     @property
     def is_area_controlled(self) -> bool:
         """Return whether thermostat commands should target its linked area."""
         return hasattr(self, "area_id") and not getattr(
             self, "_endpoint_controls_own_thermostat", False
+        )
+
+    @property
+    def uses_area_local_mode(self) -> bool:
+        """Return whether zone commands belong to a RE2020 controller's area."""
+        return self.is_area_controlled and (
+            self.is_derived_area_climate or is_tywell_control_type(self.device_type)
         )
 
     @property
@@ -698,6 +740,13 @@ class TydomBoiler(TydomDevice):
             return self.device_id.removesuffix("_area_climate")
         return self.device_id
 
+    @property
+    def source_device_name(self) -> str:
+        """Return the physical device name represented by this climate."""
+        if self.is_derived_area_climate:
+            return self.device_name.removesuffix(" Thermostat")
+        return self.device_name
+
     def area_setpoint_attribute(self) -> str:
         """Return the setpoint register advertised for the current area mode."""
         authorization = getattr(self, "authorization", None)
@@ -711,7 +760,17 @@ class TydomBoiler(TydomDevice):
         elif authorization == "COOLING":
             candidates = ("coolSetpoint", "setpoint", "heatSetpoint")
         elif authorization == "HEATING":
-            candidates = ("heatSetpoint", "setpoint", "coolSetpoint")
+            candidates = (
+                ("heatSetpoint", "setpoint", "coolSetpoint")
+                if self.uses_area_local_mode
+                or self._temperature_command_name() != "heatingSetpoint"
+                else (
+                    "heatSetpoint",
+                    "heatingSetpoint",
+                    "setpoint",
+                    "coolSetpoint",
+                )
+            )
         else:
             candidates = ("setpoint", "heatSetpoint", "coolSetpoint")
 
@@ -744,6 +803,16 @@ class TydomBoiler(TydomDevice):
                 else None,
             )
 
+        if (local_mode_setpoint := self._active_local_mode_setpoint()) is not None:
+            setpoint_metadata = (self._metadata or {}).get(local_mode_setpoint, {})
+            minimum = setpoint_metadata.get("min")
+            maximum = setpoint_metadata.get("max")
+            if minimum is not None or maximum is not None:
+                return (
+                    float(minimum) if minimum is not None else None,
+                    float(maximum) if maximum is not None else None,
+                )
+
         authorization = getattr(self, "authorization", None) or getattr(
             self, "hvacMode", None
         )
@@ -758,7 +827,12 @@ class TydomBoiler(TydomDevice):
                 ("minHeatSetpoint", "minSetpoint"),
                 ("maxHeatSetpoint", "maxSetpoint"),
             )
-            metadata_names = ("heatSetpoint", "setpoint")
+            metadata_names = (
+                ("heatSetpoint", "setpoint")
+                if self.uses_area_local_mode
+                or self._temperature_command_name() != "heatingSetpoint"
+                else ("heatSetpoint", "heatingSetpoint", "setpoint")
+            )
         else:
             live_names = (
                 ("minSetpoint", "minHeatSetpoint", "minCoolSetpoint"),
@@ -806,7 +880,12 @@ class TydomBoiler(TydomDevice):
         if authorization == "COOLING":
             metadata_names = ("coolSetpoint", "setpoint")
         elif authorization == "HEATING":
-            metadata_names = ("heatSetpoint", "setpoint")
+            metadata_names = (
+                ("heatSetpoint", "setpoint")
+                if self.uses_area_local_mode
+                or self._temperature_command_name() != "heatingSetpoint"
+                else ("heatSetpoint", "heatingSetpoint", "setpoint")
+            )
         else:
             metadata_names = ("setpoint", "heatSetpoint", "coolSetpoint")
 
@@ -866,8 +945,38 @@ class TydomBoiler(TydomDevice):
             and value in command.get("enum_values", [])
         )
 
+    def _active_local_mode_setpoint(self) -> str | None:
+        """Return an independent zone's writable absence/frost setpoint."""
+        if self.uses_area_local_mode:
+            return None
+        local_mode = getattr(self, "localMode", None)
+        if local_mode == "ABSENCE":
+            name = "absenceSetpoint"
+        elif local_mode == "ANTI_FROST" or (
+            getattr(self, "openingDetected", False) is True
+            and getattr(self, "antiFrostWhenOff", None) is True
+        ):
+            name = "antiFrostSetpoint"
+        else:
+            return None
+
+        return name if self._is_writable(name) else None
+
     def _temperature_command_name(self) -> str:
         """Select the writable setpoint register for the current HVAC direction."""
+        if (
+            not self.uses_area_local_mode
+            and (local_mode_setpoint := self._active_local_mode_setpoint()) is not None
+        ):
+            return local_mode_setpoint
+
+        if self.uses_area_local_mode:
+            if getattr(self, "useMode", None) in {
+                "MANUAL",
+                "OVERRIDE",
+            } and self._is_writable("overrideSetpoint"):
+                return "overrideSetpoint"
+            return "setpoint"
         if self._uses_zone_authorization():
             if getattr(self, "authorization", None) == "COOLING" and self._is_writable(
                 "coolSetpoint"
@@ -880,10 +989,13 @@ class TydomBoiler(TydomDevice):
                 return "overrideSetpoint"
             if self._is_writable("heatSetpoint"):
                 return "heatSetpoint"
+            if self._is_writable("heatingSetpoint"):
+                return "heatingSetpoint"
         return "setpoint"
 
     async def set_hvac_mode(self, mode):
         """Set hvac mode (ANTI_FROST/NORMAL/STOP)."""
+        self.validate_general_hvac_mode()
         LOGGER.debug("setting hvac mode to %s", mode)
         # Mode changes must not clear or replace the setpoint. TYDOM retains
         # the user's last setpoint and restores it when heating resumes.
@@ -894,6 +1006,10 @@ class TydomBoiler(TydomDevice):
                     self.device_id,
                     mode,
                 )
+            return
+
+        if self.uses_area_local_mode and mode in ("NORMAL", "HEATING", "STOP"):
+            await self.set_local_hvac_mode("STOP" if mode == "STOP" else "NORMAL")
             return
 
         if self.is_area_controlled:
@@ -1027,6 +1143,7 @@ class TydomBoiler(TydomDevice):
 
     def validate_temperature(self, temperature) -> None:
         """Reject invalid or out-of-range requests before recording or sending them."""
+        self.validate_general_hvac_mode()
         try:
             numeric_temperature = float(temperature)
         except (TypeError, ValueError):
@@ -1062,6 +1179,8 @@ class TydomBoiler(TydomDevice):
         setpoint_attribute = (
             "localSetpoint"
             if self.is_area_trv
+            else self._temperature_command_name()
+            if self.uses_area_local_mode
             else self.area_setpoint_attribute()
             if self.is_area_controlled
             else self._temperature_command_name()
@@ -1092,7 +1211,9 @@ class TydomBoiler(TydomDevice):
             return
 
         setpoint_attribute = (
-            self.area_setpoint_attribute()
+            self._temperature_command_name()
+            if self.uses_area_local_mode
+            else self.area_setpoint_attribute()
             if self.is_area_controlled
             else self._temperature_command_name()
         )
@@ -1104,6 +1225,32 @@ class TydomBoiler(TydomDevice):
             await self._tydom_client.put_devices_data(
                 self._id, self._endpoint, setpoint_attribute, temperature
             )
+
+    async def set_scheduled_override_temperature(self, temperature) -> None:
+        """Apply a temporary target until the next scheduled program change."""
+        self.validate_temperature(temperature)
+        if not self._is_writable(
+            "overrideSetpoint"
+        ) or not self._supports_command_value("useMode", "OVERRIDE"):
+            from homeassistant.exceptions import HomeAssistantError
+
+            raise HomeAssistantError("Scheduled temperature override is unsupported.")
+
+        is_valid, error_msg = validate_value_with_metadata(
+            self, "overrideSetpoint", temperature
+        )
+        if not is_valid:
+            from homeassistant.exceptions import HomeAssistantError
+
+            raise HomeAssistantError(
+                error_msg or f"Temperature override is invalid: {temperature}"
+            )
+
+        await self._tydom_client.put_devices_data(
+            self._id, self._endpoint, "overrideSetpoint", str(temperature)
+        )
+        # TYDOM owns the end of the override at the next schedule transition.
+        await self.set_use_mode("OVERRIDE")
 
     async def cancel_boost(self) -> None:
         """Cancel the active Boost on an area-backed radiator thermostat."""
@@ -1122,10 +1269,56 @@ class TydomBoiler(TydomDevice):
             self._id, self._endpoint, "thermicLevel", level
         )
 
+    @property
+    def general_control_lock(self) -> str | None:
+        """Return a known general Off/Absence lock, without guessing from a model."""
+        home = getattr(self._tydom_client, "general_climate", None)
+        reason = getattr(home, "lock_reason", None)
+        if isinstance(reason, str) and reason in ("off", "absence"):
+            return reason
+        if isinstance(getattr(home, "mode", None), str):
+            return None
+        # Before the general resource arrives, local-mode profiles advertise
+        # the same seasonal stop through their authorization register.
+        if getattr(self, "authorization", None) == "STOP" and (
+            self.uses_area_local_mode or self._is_writable("localMode")
+        ):
+            return "off"
+        return None
+
+    def validate_general_hvac_mode(self) -> None:
+        """Reject zone requests locked by the installation's general mode."""
+        if (reason := self.general_control_lock) is not None:
+            from homeassistant.exceptions import HomeAssistantError
+
+            raise HomeAssistantError(
+                translation_domain="deltadore_tydom",
+                translation_key="general_hvac_stopped"
+                if reason == "off"
+                else "general_hvac_absence",
+            )
+
+    async def set_local_hvac_mode(self, mode: str) -> None:
+        """Change only the zone; general HVAC commands belong to the gateway."""
+        await self.set_local_mode(mode)
+
     async def set_local_mode(self, mode):
-        """Set a zone's localMode order (NORMAL/ANTI_FROST/STOP/ABSENCE)."""
+        """Set the local order without changing or bypassing the general mode."""
+        self.validate_general_hvac_mode()
+        if self.uses_area_local_mode:
+            await self._tydom_client.put_area_data(self.area_id, "localMode", mode)
+            return
         await self._tydom_client.put_devices_data(
             self._id, self._endpoint, "localMode", mode
+        )
+
+    async def set_use_mode(self, mode):
+        """Set the thermostat schedule/manual mode when TYDOM allows it."""
+        if not self._supports_command_value("useMode", mode):
+            LOGGER.error("Unsupported useMode %s for %s", mode, self.device_id)
+            return
+        await self._tydom_client.put_devices_data(
+            self._id, self._endpoint, "useMode", mode
         )
 
     async def set_fan_speed(self, speed) -> None:
@@ -1366,6 +1559,138 @@ class TydomGarage(TydomLevelCommandCover):
 class TydomLight(TydomDevice):
     """represents a light."""
 
+    _COLOR_XY_SCALE: ClassVar[int] = 65535
+    # Largest colorXY the gateway accepts: x=y=1 packs to one above it.
+    _COLOR_XY_MAX: ClassVar[int] = 4294967294
+    _COLOR_MODE_NAMES: ClassVar[dict[str, str]] = {
+        "TEMP. MIRED": "temp",
+        "XY": "xy",
+        "HUE_SAT": "xy",
+    }
+
+    def _permission(self, attribute: str) -> str:
+        """Return an attribute's permission in lower case, empty when it has none."""
+        if not isinstance(self._metadata, dict):
+            return ""
+        metadata = self._metadata.get(attribute)
+        if not isinstance(metadata, dict):
+            return ""
+        return str(metadata.get("permission") or "").lower()
+
+    def _is_writable(self, attribute: str) -> bool:
+        """Return whether metadata explicitly marks an attribute writable."""
+        return "w" in self._permission(attribute)
+
+    def _positive_attribute(self, attribute: str) -> int | None:
+        """Return a numeric data attribute, or None when missing or not positive."""
+        try:
+            value = int(float(getattr(self, attribute, None)))
+        except (OverflowError, TypeError, ValueError):
+            return None
+        return value if value > 0 else None
+
+    def _is_read_only(self, attribute: str) -> bool:
+        """Return whether metadata explicitly marks an attribute read-only."""
+        permission = self._permission(attribute)
+        return "r" in permission and "w" not in permission
+
+    @property
+    def _supports_writable_brightness(self) -> bool:
+        """Return whether the colour path may write level, as lighting a bulb does."""
+        return self.supports_brightness and not self._is_read_only("level")
+
+    @property
+    def _has_on_command(self) -> bool:
+        """Return whether levelCmd, unless read-only, advertises an explicit ON."""
+        if not isinstance(self._metadata, dict) or self._is_read_only("levelCmd"):
+            return False
+        level_cmd = self._metadata.get("levelCmd")
+        if not isinstance(level_cmd, dict):
+            return False
+        return "ON" in (level_cmd.get("enum_values") or ())
+
+    def _fit_mired(self, mired: int) -> int | float:
+        """Return the mired to write: inside the limits, on the metadata step."""
+        metadata = self._metadata["miredTemperatureW"]
+
+        def number(key: str, default: float) -> float:
+            try:
+                return float(metadata.get(key, default))
+            except (TypeError, ValueError):
+                return default
+
+        base = number("min", 0)
+        low, high = base, number("max", math.inf)
+        limits = self.mired_limits
+        if limits is not None:
+            low, high = max(low, limits[0]), min(high, limits[1])
+        if not low <= high:
+            return mired
+        fitted = min(high, max(low, float(mired)))
+        step = number("step", 0)
+        if 0 < step < math.inf:
+            # The validator counts steps from the metadata minimum.
+            fitted = base + round((fitted - base) / step) * step
+            if fitted > high:
+                fitted -= step
+            elif fitted < low:
+                fitted += step
+        return int(fitted) if fitted.is_integer() else fitted
+
+    @property
+    def supports_color_xy(self) -> bool:
+        """Return whether metadata exposes a writable xy colour and dimming."""
+        return self._supports_writable_brightness and self._is_writable("colorXY")
+
+    @property
+    def supports_color_temp(self) -> bool:
+        """Return whether metadata exposes a writable temperature, limits and dimming."""
+        return (
+            self._supports_writable_brightness
+            and self._is_writable("miredTemperatureW")
+            and "minMiredTemperatureW" in self._metadata
+            and "maxMiredTemperatureW" in self._metadata
+        )
+
+    @property
+    def color_xy(self) -> tuple[float, float] | None:
+        """Return the decoded xy colour, high 16 bits x and low 16 bits y."""
+        packed = self._positive_attribute("colorXY")
+        if packed is None or packed > 0xFFFFFFFF:
+            return None
+        return (
+            (packed >> 16) / self._COLOR_XY_SCALE,
+            (packed & 0xFFFF) / self._COLOR_XY_SCALE,
+        )
+
+    @property
+    def color_temp_mired(self) -> int | None:
+        """Return the current colour temperature in mired."""
+        return self._positive_attribute("miredTemperatureW")
+
+    @property
+    def mired_limits(self) -> tuple[int, int] | None:
+        """Return this bulb's (coldest, warmest) mired, when it reports both."""
+        minimum = self._positive_attribute("minMiredTemperatureW")
+        maximum = self._positive_attribute("maxMiredTemperatureW")
+        if minimum is None or maximum is None or minimum > maximum:
+            return None
+        return minimum, maximum
+
+    @property
+    def color_mode_name(self) -> str | None:
+        """Return "temp" or "xy" from colorMode, or None when it is not known."""
+        color_mode = getattr(self, "colorMode", None)
+        if not isinstance(color_mode, str):
+            return None
+        return self._COLOR_MODE_NAMES.get(color_mode)
+
+    @classmethod
+    def _pack_color_xy(cls, xy: tuple[float, float]) -> int:
+        """Pack an xy colour into the gateway's colorXY value."""
+        x, y = (round(component * cls._COLOR_XY_SCALE) for component in xy)
+        return min((x << 16) | y, cls._COLOR_XY_MAX)
+
     @property
     def supports_brightness(self) -> bool:
         """Return whether level metadata exposes intermediate light levels."""
@@ -1387,8 +1712,42 @@ class TydomLight(TydomDevice):
 
         return step > 0 and maximum - minimum > step
 
+    def _remember_level(self, level: int) -> None:
+        """Keep a written level on colour bulbs, whose next write depends on it."""
+        if self.supports_color_xy or self.supports_color_temp:
+            self.level = level
+
+    def _remember_command(self, command: str) -> None:
+        """Keep the level a levelCmd leaves; TOGGLE flips the cached state."""
+        level = getattr(self, "level", None)
+        if command == "TOGGLE":
+            if level is not None:
+                self._remember_level(0 if level else 100)
+        elif command == "ON":
+            # ON names no level; any lit value will do until a report.
+            self._remember_level(level or 100)
+        else:
+            self._remember_level(0)
+
+    async def _write_level(self, value: int | str) -> None:
+        """Write level, unless metadata explicitly marks it read-only."""
+        if self._is_read_only("level"):
+            from homeassistant.exceptions import HomeAssistantError
+
+            raise HomeAssistantError("Le niveau de cet éclairage est en lecture seule")
+        await self._tydom_client.put_devices_data(
+            self._id, self._endpoint, "level", str(value)
+        )
+
     async def turn_on(self, brightness) -> None:
         """Turn on the light with specified brightness."""
+        await self._send_on(brightness)
+        self._tydom_client.add_poll_device_url_1s(
+            f"/devices/{self._id}/endpoints/{self._endpoint}/data"
+        )
+
+    async def _send_on(self, brightness) -> None:
+        """Send the writes that turn on the light, without queueing a poll."""
         # Validate brightness value with metadata
         if brightness is not None:
             is_valid, error_msg = validate_value_with_metadata(
@@ -1414,18 +1773,60 @@ class TydomLight(TydomDevice):
                 await self._tydom_client.put_devices_data(
                     self._id, self._endpoint, "levelCmd", command
                 )
+                self._remember_command(command)
             else:
-                await self._tydom_client.put_devices_data(
-                    self._id, self._endpoint, "level", "100"
-                )
+                await self._write_level(100)
+                self._remember_level(100)
 
         else:
-            await self._tydom_client.put_devices_data(
-                self._id, self._endpoint, "level", str(brightness)
+            await self._write_level(brightness)
+            self._remember_level(brightness)
+
+    async def set_light_state(
+        self,
+        brightness: int | None = None,
+        xy: tuple[float, float] | None = None,
+        mired: int | None = None,
+    ) -> None:
+        """Turn on the light with an optional brightness and colour."""
+        if xy is None and mired is None:
+            await self.turn_on(brightness)
+            return
+
+        writes: list[tuple[str, int | float]] = []
+        if xy is not None:
+            writes.append(("colorXY", self._pack_color_xy(xy)))
+        if mired is not None:
+            writes.append(("miredTemperatureW", self._fit_mired(mired)))
+
+        lit = bool(getattr(self, "level", None))
+
+        # Validate first so a bad colour cannot leave a partial write.
+        for attribute, value in writes:
+            is_valid, error_msg = validate_value_with_metadata(self, attribute, value)
+            if not is_valid:
+                from homeassistant.exceptions import HomeAssistantError
+
+                raise HomeAssistantError(
+                    error_msg or f"Valeur invalide pour {attribute}: {value}"
+                )
+
+        try:
+            # A lit bulb keeps its level. An off one is lit by ON, else by a
+            # level: its cached level may be stale, and TOGGLE would turn it off.
+            if brightness is not None or (not lit and self._has_on_command):
+                await self._send_on(brightness)
+            elif not lit:
+                await self._write_level(100)
+                self._remember_level(100)
+            for attribute, value in writes:
+                await self._tydom_client.put_devices_data(
+                    self._id, self._endpoint, attribute, str(value)
+                )
+        finally:
+            self._tydom_client.add_poll_device_url_1s(
+                f"/devices/{self._id}/endpoints/{self._endpoint}/data"
             )
-        self._tydom_client.add_poll_device_url_1s(
-            f"/devices/{self._id}/endpoints/{self._endpoint}/data"
-        )
 
     async def turn_off(self) -> None:
         """Tell light to turn off."""
@@ -1442,10 +1843,10 @@ class TydomLight(TydomDevice):
             await self._tydom_client.put_devices_data(
                 self._id, self._endpoint, "levelCmd", command
             )
+            self._remember_command(command)
         else:
-            await self._tydom_client.put_devices_data(
-                self._id, self._endpoint, "level", "0"
-            )
+            await self._write_level(0)
+            self._remember_level(0)
 
         self._tydom_client.add_poll_device_url_1s(
             f"/devices/{self._id}/endpoints/{self._endpoint}/data"
@@ -1865,6 +2266,122 @@ class TydomAlarm(TydomDevice):
         self._open_issues = issues
         await self.publish_updates()
         return issues
+
+    PRODUCT_DEFECT_HISTORY_TYPES: ClassVar[tuple[str, ...]] = (
+        "CURRENT_DEFECTS",
+        "AUTOPROTECTION",
+        "INACTIVE_PRODUCTS",
+    )
+
+    async def get_product_defects(
+        self,
+        defect_type: str = "CURRENT_DEFECTS",
+        *,
+        timeout: float | None = None,
+        log_timeout: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Return per-product records of a CS8000 defect history view.
+
+        The record layout of these views is not documented. Product metadata
+        is normalised like OPEN_ISSUES and every other value is kept under
+        ``details`` so the real layout stays visible.
+        """
+        if defect_type not in self.PRODUCT_DEFECT_HISTORY_TYPES:
+            raise ValueError(f"Unsupported alarm defect history type: {defect_type}")
+        if self._endpoint is None:
+            raise TydomProductDefectsError(
+                f"Cannot get product defects: alarm device {self._id} has no endpoint"
+            )
+        messages: list[dict[str, Any]] = []
+        total: int | None = None
+        received = 0
+        seen_indexes: set[int] = set()
+        unindexed = False
+        # The CS 8000 TYXAL+ accepts at most 50 products, so one page normally
+        # holds the whole list. nbElemTot is still honoured so that a longer
+        # list is read page by page instead of being silently truncated.
+        while True:
+            kwargs: dict[str, Any] = {"nbElement": 50, "log_timeout": log_timeout}
+            if received:
+                kwargs["indexStart"] = received
+            if timeout is not None:
+                kwargs["timeout"] = timeout
+            page = await self._tydom_client.get_historic_cdata(
+                self._id, self._endpoint, defect_type, **kwargs
+            )
+            LOGGER.debug("Raw %s messages: %s", defect_type, page)
+            if page is None:
+                raise TydomProductDefectsError(
+                    f"No reply from the alarm central to {defect_type}"
+                )
+            page_records = 0
+            for message in page:
+                if not isinstance(message, dict) or message.get("EOR", False):
+                    continue
+                values = message.get("values")
+                if isinstance(values, dict):
+                    index = values.get("index")
+                    if isinstance(index, int):
+                        # A repeated page must not count as progress.
+                        if index in seen_indexes:
+                            continue
+                        seen_indexes.add(index)
+                    else:
+                        unindexed = True
+                    page_records += 1
+                    if isinstance(values.get("nbElemTot"), int):
+                        total = max(total or 0, values["nbElemTot"])
+                messages.append(message)
+            received += page_records
+            if total is None:
+                break
+            if received >= total:
+                if not unindexed and seen_indexes != set(range(total)):
+                    raise TydomProductDefectsError(
+                        f"Incomplete {defect_type} list: indexes "
+                        f"{sorted(set(range(total)) - seen_indexes)} missing"
+                    )
+                break
+            if page_records == 0:
+                raise TydomProductDefectsError(
+                    f"Incomplete {defect_type} list: {received} of {total} records"
+                )
+        records: list[dict[str, Any]] = []
+        for message in messages:
+            values = message.get("values")
+            if not isinstance(values, dict):
+                continue
+            # Une éventuelle erreur de la centrale reste visible dans details :
+            # on ne sait pas encore si une liste vide est signalée par une erreur.
+            product = values.get("product")
+            record: dict[str, Any] = {}
+            if isinstance(product, dict):
+                record = {
+                    key: value
+                    for key, value in {
+                        "id": product.get("id"),
+                        "name": product.get("nameCustom") or product.get("nameStd"),
+                        "name_custom": product.get("nameCustom"),
+                        "name_standard": product.get("nameStd"),
+                        "number": product.get("number"),
+                        "type_short": product.get("typeShort"),
+                        "type_long": product.get("typeLong"),
+                        "zone": product.get("zone"),
+                    }.items()
+                    if value is not None
+                }
+            # Champs de pagination du flux histo : sans intérêt pour l'utilisateur.
+            details = {
+                key: value
+                for key, value in values.items()
+                if key not in ("product", "step", "index", "nbElemTot")
+            }
+            if not record and not details:
+                continue
+            if details:
+                record["details"] = details
+            records.append(record)
+        return records
 
     def _require_endpoint(self) -> str:
         """Return the alarm endpoint or fail before building a request."""

@@ -45,7 +45,7 @@ Plateforme | Description
 `climate` | Pilote le chauffage, la climatisation et la ventilation.
 `cover` | Pilote les volets, stores et bannes.
 `event` | Signale les appuis sur les télécommandes et interrupteurs physiques.
-`light` | Pilote les éclairages et variateurs.
+`light` | Pilote les éclairages et variateurs, y compris la couleur et la température de blanc des ampoules qui les annoncent.
 `lock` | Pilote une serrure.
 `number` | Modifie les paramètres numériques réglables exposés par un appareil.
 `scene` | Active les scénarios TYDOM.
@@ -119,7 +119,7 @@ Alarme et sécurité | TYXAL+, CS8000, CSX40 et détecteurs de fumée DFR TYXAL+
 Chauffage et régulation | Tybox 5101 avec Typass ATL, Tywell Control, Tywell 2050, têtes thermostatiques TRV 1.0, TYXIA 1137, Calybox et RF 6600 FP | Régulation par zone, températures, consignes de chauffage et de refroidissement, modes de fonctionnement, humidité, batterie et commandes de chauffage ou de fil pilote annoncées par l'appareil.
 Suivi énergétique | TYWATT 1000, TYWATT 2000 et TYWATT 5400 avec EMIC ; Delta Dore Easy Plug | Mesures de puissance, courant et énergie, y compris les canaux de chauffage, d'eau chaude sanitaire et de refroidissement lorsqu'ils sont annoncés. Les points de terminaison Easy Plug qui publient des données énergétiques exposent aussi la puissance instantanée et l'énergie cumulée utilisables dans le tableau de bord Énergie de Home Assistant.
 Portails et portes de garage | Récepteurs à contact sec TYXIA 4620, et points de terminaison de portail ou garage annonçant un retour `level` lisible | Les récepteurs à contact sec utilisent un bouton impulsionnel reproduisant la séquence ouverture/arrêt/fermeture. Les points de terminaison disposant d'un retour exposent une entité `cover` native avec état ouvert/fermé et position lorsqu'ils sont fournis.
-Éclairage et commutation | Récepteurs TYXIA 4910 à sortie fixe et TYXIA 4940 à variation configurés dans l'usage `Autres` de TYDOM, TYXIA 6610, Delta Dore Easy Plug et équipements X3D compatibles | Éclairages, luminosité, interrupteurs et prises selon les capacités annoncées par le point de terminaison.
+Éclairage et commutation | Récepteurs TYXIA 4910 à sortie fixe et TYXIA 4940 à variation configurés dans l'usage `Autres` de TYDOM, TYXIA 6610, Delta Dore Easy Plug, équipements X3D compatibles et ampoules Zigbee Hue `LCA008` et `LCA016` | Éclairages, luminosité, couleur et température de blanc, interrupteurs et prises selon les capacités annoncées par le point de terminaison.
 Ouvertures et protections solaires | Volets roulants TYMOOV et Well'com, installations BSO, volets Zigbee Profalux `MOT-C1Z06F` et `MOT-C1Z10F`, bannes TYXIA 5731, ouvrants K-Line DVI et portes K-Line POD | Volets natifs avec montée, descente, arrêt et position lorsqu'ils sont annoncés ; les commandes et positions des bannes sont converties selon la sémantique ouverture/fermeture de Home Assistant ; l'état d'ouverture ou de contact est exposé lorsqu'un retour est fourni.
 Commandes physiques | Interrupteurs muraux TYXIA 2600, télécommandes TYXIA 1410 et télécommandes TL 2000 Tyxal+ | Événements Home Assistant natifs utilisables dans les automatisations, avec diagnostic de batterie lorsqu'il est fourni.
 Capteurs | Tysense Sun et Tysense Thermo/SE 2000 | Irradiance solaire en W/m², température extérieure et diagnostics associés lorsqu'ils sont fournis.
@@ -284,9 +284,21 @@ jusqu’à l’ajout d’un libellé adapté.
 
 L’entité climate utilise les limites actuelles de chauffage ou de refroidissement de l’appareil, y compris les limites installateur remontées par TYDOM. Les températures hors limites sont refusées avant l’envoi d’une commande.
 
-Le capteur binaire de diagnostic **Commande en attente** s’active lorsque Home Assistant envoie une demande de mode, de consigne ou de préréglage. L’entité climate conserve les valeurs remontées par le thermostat : la fin de l’envoi réseau ne confirme pas le changement physique. L’indicateur se désactive lorsqu’une mise à jour TYDOM rapporte la valeur demandée, ou si l’envoi échoue. Plusieurs demandes en attente sont confirmées séparément.
+L’Arrêt général est prioritaire sur les commandes de zone. Lorsqu’il est actif, Home Assistant désactive les changements de mode, de préréglage et de consigne des zones ; une commande de zone ne relance jamais le chauffage de toute l’installation. Réactivez d’abord le mode général dans TYDOM. Pour les zones pilotées par `localMode`, l’état Arrêt correspond à `localMode: STOP` ou `ANTI_FROST`. Un état distinct `thermicLevel: ANTI_FROST` sur une zone activée (`localMode: NORMAL`) conserve le mode Chauffage avec l’action Inactif. Les valeurs de hors-gel ne sont pas affichées comme une consigne normale de chauffage, y compris la valeur trompeuse de 30 °C remontée par certaines zones.
 
-Après deux minutes sans retour correspondant, le statut devient `unconfirmed` et l’indicateur reste actif. Cela ne prouve pas que la commande a échoué. Aucune nouvelle commande n’est envoyée automatiquement. Les valeurs demandées et `command_status` sont aussi disponibles dans les attributs climate. Les demandes en attente sont effacées au déchargement de l’intégration.
+Si une zone activée reste en hors-gel après la reprise du chauffage général, une demande explicite de mode Chauffage peut réutiliser sa dernière consigne de chauffage confirmée. Cela ne change jamais le mode général et n’envoie aucune température par défaut. Si aucune consigne valide n’a été reçue depuis le démarrage ou la reconstruction de l’inventaire, choisissez-en une explicitement avec `climate.set_temperature`. Un retour réel de température reste nécessaire pour confirmer cette demande de consigne.
+
+Le capteur binaire de diagnostic **Commande en attente** s’active lorsque Home Assistant envoie une demande de mode, de consigne ou de préréglage. Pour toutes les entités climate, chauffage et climatisation compris, la consigne demandée s’affiche immédiatement pendant l’attente de confirmation. La consigne réelle reste accessible dans l’attribut climate `reported_temperature` : la fin de l’envoi réseau ne confirme pas le changement physique. L’indicateur se désactive lorsqu’une mise à jour TYDOM rapporte la valeur demandée, ou si l’envoi échoue. Plusieurs demandes en attente sont confirmées séparément.
+
+Les demandes de mode et de préréglage publient leur état d’attente sur ce capteur de diagnostic sans republier le mode ou le préréglage inchangé de l’entité climate. Celle-ci est mise à jour lors d’un retour TYDOM ou d’un changement de la consigne affichée. Pour suivre immédiatement l’état d’une commande, utilisez le capteur de diagnostic et ses attributs ; les attributs de suivi de l’entité climate reflètent son dernier état publié.
+
+Si l’envoi échoue, la consigne affichée revient à la dernière valeur remontée par TYDOM. Après deux minutes sans retour correspondant, le statut devient `unconfirmed`, l’indicateur se désactive et la consigne affichée revient à la valeur remontée. Cela ne prouve pas que la commande a échoué ; un retour ultérieur peut encore la confirmer. Aucune nouvelle commande n’est envoyée automatiquement. Les valeurs demandées et `command_status` sont aussi disponibles dans les attributs climate. Les demandes en attente sont effacées au déchargement de l’intégration.
+
+### Mode général de chauffage et de climatisation
+
+Sur les passerelles compatibles, **Mode général** apparaît dans la section **Commandes** de la fiche de la passerelle. Ce contrôle est distinct des entités climate des Tybox, Tywell Control et autres zones. Les choix proviennent des capacités annoncées par la passerelle : Arrêt, Chauffage et, lorsqu’ils sont pris en charge, Climatisation, Ventilation ou Déshumidification. Absence utilise la commande générale d’absence distincte ; choisir un mode normal désactive d’abord l’Absence générale. Les absences temporisées existantes sont affichées sans modifier leur échéance.
+
+Le contrôle suit l’état remonté par la passerelle. Mixte est un état d’affichage agrégé, jamais une commande de chauffage ou de climatisation. Les demandes générales utilisent directement les ressources de la passerelle ; elles ne réécrivent pas les consignes et n’envoient pas une série de commandes aux zones. Les firmwares qui ne disposent pas de ces ressources facultatives n’exposent pas de contrôle général trompeur.
 
 ### Entités de diagnostic
 
@@ -706,6 +718,8 @@ TYXAL+ utiles dans Home Assistant :
 - `deltadore_tydom.acknowledge_events` acquitte les événements en attente ;
 - `deltadore_tydom.get_open_issues` renvoie les produits exacts signalés par la
   centrale comme empêchant un armement normal ;
+- `deltadore_tydom.get_product_defects` répertorie les produits actuellement en
+  défaut, en autoprotection ou inactifs, tels que signalés par la centrale ;
 - `deltadore_tydom.force_arm` arme explicitement un mode Absent, Présent ou
   Nuit configuré lorsqu'un armement normal a été refusé en raison de défauts ;
 - `deltadore_tydom.get_alarm_products` répertorie les produits et zones
@@ -822,6 +836,43 @@ Lorsque TYDOM transmet l'auteur d'une transition d'alarme, l'entité d'alarme
 expose `changed_by`, contenant le nom du code utilisateur ou du produit, ainsi
 que `changed_by_type`, dont la valeur est `access_code` ou `product`. Ces
 attributs décrivent la dernière transition d'armement ou de désarmement reçue.
+
+### Produits en défaut
+
+`deltadore_tydom.get_product_defects` est en lecture seule. Il demande à la
+centrale quels produits sont à l'origine des capteurs de défaut globaux, par
+exemple quel détecteur ou clavier a une pile faible lorsque
+`systbatterydefect` est actif.
+
+Le champ `defect_type` choisit la liste lue sur la centrale :
+
+- `CURRENT_DEFECTS` (par défaut) : produits ayant un défaut en cours, comme une
+  pile faible ;
+- `AUTOPROTECTION` : produits en autoprotection ;
+- `INACTIVE_PRODUCTS` : produits que la centrale considère comme inactifs.
+
+```yaml
+action: deltadore_tydom.get_product_defects
+target:
+  entity_id: alarm_control_panel.tyxal_alarm
+data:
+  defect_type: CURRENT_DEFECTS
+response_variable: defects
+```
+
+La réponse est regroupée par entité d'alarme, comme pour `get_events`. Chaque
+produit contient `id`, `name`, `name_custom`, `name_standard`, `number`,
+`type_short`, `type_long` et `zone` lorsque la centrale les fournit. Toutes les
+autres valeurs sont conservées telles quelles sous `details`, par exemple
+`details.defects: ["pile"]`, car le format de l'enregistrement n'est pas
+documenté. Une erreur renvoyée par la centrale reste visible dans
+`details.error`. Une liste vide signifie que la centrale a répondu et ne
+signale aucun produit. L'action échoue au lieu de renvoyer une liste vide
+lorsque l'accès à la centrale est introuvable, que la centrale ne répond pas ou
+que la liste ne peut pas être lue en entier. Les enregistrements sont lus par
+50, le nombre maximal de produits accepté par une centrale CS 8000 TYXAL+ ; si
+la centrale en annonce davantage (`nbElemTot`), les pages suivantes sont
+demandées.
 
 ## Lecture de la programmation TYDOM — expérimentale
 
