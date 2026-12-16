@@ -901,6 +901,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 _errors[CONF_HOST] = "invalid_host"
             except InvalidMacAddress:
                 _errors[CONF_MAC] = "invalid_macaddress"
+            except InvalidPassword:
                 _errors[CONF_TYDOM_PASSWORD] = "invalid_password"
             except InvalidRefreshInterval:
                 _errors[CONF_REFRESH_INTERVAL] = "invalid_refresh_interval"
@@ -932,6 +933,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         user_input = user_input or {}
         return self.async_show_form(
             step_id="discovery_confirm_manual",
+            errors=_errors,
             description_placeholders={"name": self._name or ""},
             data_schema=vol.Schema(
                 {
@@ -1073,6 +1075,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         user_input = user_input or {}
         return self.async_show_form(
             step_id="discovery_confirm_cloud",
+            errors=_errors,
             description_placeholders={"name": self._name or ""},
             data_schema=vol.Schema(
                 {
