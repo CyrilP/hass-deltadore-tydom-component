@@ -88,6 +88,46 @@ _ENERGY_INSTANT_DIVISORS = {
 """Divisors used by TYDOM for supported instantaneous measurements."""
 
 
+def _is_hvac_radiator_profile(metadata: Any) -> bool:
+    """Recognise the reported writable X3D radiator profile conservatively.
+
+    The generic ``hvac`` usage is also used by other products. Only promote
+    endpoints with the observed setpoint, mode and override capabilities from
+    /devices/meta. Command metadata from /devices/cmeta is a different protocol
+    and must not be treated as permission to write /devices/data.
+    """
+    if not isinstance(metadata, dict):
+        return False
+
+    def supports(name: str, permissions: str, values: set[str] | None = None) -> bool:
+        entry = metadata.get(name)
+        if not isinstance(entry, dict):
+            return False
+        permission = entry.get("permission")
+        if not isinstance(permission, str) or not set(permissions).issubset(permission):
+            return False
+        if values is None:
+            return True
+        advertised = entry.get("enum_values")
+        return (
+            isinstance(advertised, list)
+            and all(isinstance(value, str) for value in advertised)
+            and values.issubset(advertised)
+        )
+
+    return (
+        supports("heatSetpoint", "rw")
+        and supports("setpoint", "rw")
+        and supports("overrideSetpoint", "rw")
+        and supports("localMode", "rw", {"NORMAL", "STOP", "ANTI_FROST", "ABSENCE"})
+        and supports("useMode", "rw", {"SCHED", "OVERRIDE", "MANUAL"})
+        and supports("thermicLevel", "rw", {"STOP", "ANTI_FROST"})
+        and supports("overrideThermicLevel", "rw", {"STOP", "ANTI_FROST"})
+        and supports("comfortMode", "w", {"STOP", "HEATING"})
+        and supports("authorization", "r", {"STOP", "HEATING"})
+    )
+
+
 def _parse_energy_cdata_element(element: Any) -> dict[str, int | float]:
     """Extract sensor values from one successful energy cdata element."""
     if not isinstance(element, dict) or element.get("status", "OK") != "OK":
@@ -276,12 +316,11 @@ scenario_metadata = {}  # Store scenario metadata from /configs/file
 groups_metadata = {}  # Store group metadata from /configs/file: {group_id: {"usage": "light", "name": "TOTAL"}}
 groups_data = {}  # Store groups data: {group_id: {"devices": [device_ids], "name": group_name}}
 endpoint_config = {}  # Store endpoint-specific configuration from /configs/file
-removed_configured_radio_endpoint_uids: set[str] = set()
 remote_control_info = {}  # Store physical remote and button details by endpoint UID
-# Complete file snapshots are required when the gateway configuration must be
-# updated.  The normal lookup dictionaries above intentionally retain only the
-# fields used to create HA entities and cannot safely be written back.
-config_file_data: dict[str, Any] | None = None
+# Configuration endpoint ownership and file snapshots are scoped to a gateway.
+# The entity lookup maps remain keyed by TYDOM endpoint UID for compatibility.
+_configured_endpoint_data_by_gateway: dict[str, dict[str, dict[str, Any]]] = {}
+_removed_configured_radio_endpoint_uids_by_gateway: dict[str, set[str]] = {}
 groups_file_data: dict[str, Any] | None = None
 
 SUPPORTED_CONTROL_GROUP_USAGES = {"awning", "light", "plug", "shutter"}
@@ -581,9 +620,22 @@ class MessageHandler:
         """Initialize MessageHandler."""
         self.tydom_client = tydom_client
         self.cmd_prefix = cmd_prefix
+        gateway_id = getattr(tydom_client, "id", None)
+        self._gateway_id = str(
+            gateway_id if gateway_id is not None else id(tydom_client)
+        )
+        self._config_file_data: dict[str, Any] | None = None
+        self._removed_configured_radio_endpoint_uids = (
+            _removed_configured_radio_endpoint_uids_by_gateway.setdefault(
+                self._gateway_id, set()
+            )
+        )
         self._cdata_replies: list[Reply] = []
         self._end_reply_events: dict[str, asyncio.Event] = {}
         self._cdata_poll_events: dict[str, asyncio.Event] = {}
+        # Tracked GET .../cdata requests: TYXAL acknowledges them with an empty
+        # 200 before streaming the data and the EOR marker.
+        self._cdata_get_transactions: set[str] = set()
         self._reply_errors: dict[str, str] = {}
         self._alarm_command_waiters: dict[
             tuple[str, str, str], list[asyncio.Future[dict[str, Any]]]
@@ -639,6 +691,7 @@ class MessageHandler:
 
         """
         reply = None
+        self._cdata_get_transactions.discard(transaction_id)
 
         for r in self._cdata_replies:
             if r["transaction_id"] == transaction_id:
@@ -676,6 +729,7 @@ class MessageHandler:
 
         # Remove from end_reply_events
         self._end_reply_events.pop(transaction_id, None)
+        self._cdata_get_transactions.discard(transaction_id)
         LOGGER.debug("Removed pending reply for transaction_id: %s", transaction_id)
 
     def get_reply_error(self, transaction_id: str) -> str | None:
@@ -744,6 +798,25 @@ class MessageHandler:
         """Complete an EOR-only reply unless late TYXAL data completed it first."""
         if event := self._end_reply_events.pop(transaction_id, None):
             event.set()
+
+    def _fail_tracked_cdata_reply(
+        self,
+        transaction_id: str | None,
+        device_id: Any,
+        endpoint: dict[str, Any],
+    ) -> None:
+        """Resolve a tracked cdata read whose endpoint reported an error."""
+        if transaction_id in (None, "0"):
+            return
+        event = self._end_reply_events.get(transaction_id)
+        if event is None:
+            return
+        self._reply_errors[transaction_id] = (
+            f"endpoint {endpoint.get('id')} of device {device_id} "
+            f"returned error {endpoint.get('error')}"
+        )
+        self.remove_reply(transaction_id)
+        event.set()
 
     def _complete_empty_reply(self, transaction_id: str) -> None:
         """Complete a tracked request acknowledged without a response body."""
@@ -835,6 +908,9 @@ class MessageHandler:
                     transaction_id,
                     uri_origin,
                 )
+                if transaction_id in self._cdata_get_transactions:
+                    # The cdata payload and its EOR follow this acknowledgment.
+                    return None
                 if transaction_id:
                     self._complete_empty_reply(transaction_id)
                 return None
@@ -849,8 +925,18 @@ class MessageHandler:
                 # Most configuration endpoints respond with one JSON document,
                 # not with cdata.  Preserve that document for callers which
                 # deliberately wait for a fresh file before modifying it.
-                # cdata requests complete themselves in parse_devices_cdata.
-                if transaction_id and transaction_id in self._end_reply_events:
+                # Streamed /devices/cdata messages of a tracked GET complete
+                # themselves in parse_devices_cdata (histo waits for EOR); a
+                # complete direct reply to that GET still completes here.
+                if (
+                    transaction_id
+                    and transaction_id in self._end_reply_events
+                    and not (
+                        transaction_id in self._cdata_get_transactions
+                        and uri_origin == "/devices/cdata"
+                    )
+                ):
+                    self._cdata_get_transactions.discard(transaction_id)
                     event = self._end_reply_events.pop(transaction_id)
                     parsed: Any = parsed_message.body
                     with contextlib.suppress(json.decoder.JSONDecodeError):
@@ -929,6 +1015,8 @@ class MessageHandler:
 
         if reply_event:
             self._end_reply_events[transaction_id] = reply_event
+            if method.upper() == "GET" and "/cdata" in url.split("?", 1)[0]:
+                self._cdata_get_transactions.add(transaction_id)
 
         return (transaction_id, request)
 
@@ -973,7 +1061,7 @@ class MessageHandler:
             "/areas/data": self.parse_areas_data,
             "/home/hvac/data": partial(home_climate_message, "hvac"),
             "/home/absence": partial(home_climate_message, "absence"),
-            "/configs/file": MessageHandler.parse_config_data,
+            "/configs/file": self.parse_config_data,
             "/configs/gateway/api_mode": partial(no_op, "msg_api_mode"),
             "/devices/data": self.parse_devices_data,
             "/devices/cdata": self.parse_devices_cdata,
@@ -1273,6 +1361,17 @@ class MessageHandler:
                     device_metadata.get(uid),
                     data,
                 )
+            case "hvac" if _is_hvac_radiator_profile(device_metadata.get(uid)):
+                return TydomBoiler(
+                    tydom_client,
+                    uid,
+                    device_id,
+                    name,
+                    last_usage,
+                    endpoint,
+                    device_metadata.get(uid),
+                    data,
+                )
             case "alarm":
                 return TydomAlarm(
                     tydom_client,
@@ -1401,44 +1500,57 @@ class MessageHandler:
                     data,
                 )
 
-    @staticmethod
-    async def parse_config_data(parsed, transaction_id):
-        """Parse config data."""
-        global config_file_data
+    async def parse_config_data(self, parsed, transaction_id):
+        """Parse config data for this gateway."""
         LOGGER.debug("parse_config_data : %s", parsed)
         if not isinstance(parsed, dict):
             LOGGER.warning("Ignoring malformed /configs/file response: %s", parsed)
             return []
-        config_file_data = copy.deepcopy(parsed)
+        self._config_file_data = copy.deepcopy(parsed)
 
-        # ``/configs/file`` is a complete snapshot. Remove mappings derived
-        # from its previous version before rebuilding them, otherwise a button
-        # removed from the gateway configuration keeps its old name/type and is
-        # recreated during the following device-data refresh.
-        previous_configured_uids = set(endpoint_config)
-        current_configured_uids = {
-            f"{endpoint['id_endpoint']}_{endpoint['id_device']}"
+        # /configs/file is a complete snapshot for one gateway. Keep the
+        # previous UID set per gateway so refreshing one entry cannot remove
+        # another entry's endpoints from the shared lookup maps.
+        previous_endpoint_data = _configured_endpoint_data_by_gateway.get(
+            self._gateway_id, {}
+        )
+        previous_configured_uids = set(previous_endpoint_data)
+        current_endpoint_data = {
+            f"{endpoint['id_endpoint']}_{endpoint['id_device']}": {
+                "usage": endpoint.get("last_usage") or "unknown"
+            }
             for endpoint in parsed.get("endpoints", [])
             if isinstance(endpoint, dict)
             and "id_endpoint" in endpoint
             and "id_device" in endpoint
         }
-        removed_configured_radio_endpoint_uids.update(
+        current_configured_uids = set(current_endpoint_data)
+        self._removed_configured_radio_endpoint_uids.update(
             unique_id
             for unique_id in previous_configured_uids - current_configured_uids
-            if endpoint_config[unique_id].get("usage")
+            if previous_endpoint_data[unique_id].get("usage")
             in {"remoteControl", "interrupter"}
         )
-        removed_configured_radio_endpoint_uids.difference_update(
+        self._removed_configured_radio_endpoint_uids.difference_update(
             current_configured_uids
         )
-        for unique_id in previous_configured_uids:
+
+        for unique_id in previous_configured_uids - current_configured_uids:
+            still_configured_elsewhere = any(
+                unique_id in endpoint_data
+                for gateway_id, endpoint_data in _configured_endpoint_data_by_gateway.items()
+                if gateway_id != self._gateway_id
+            )
+            if still_configured_elsewhere:
+                continue
             device_name.pop(unique_id, None)
             device_type.pop(unique_id, None)
             device_endpoint.pop(unique_id, None)
             device_tutorial_id.pop(unique_id, None)
             interrupter_endpoint_config.pop(unique_id, None)
-        endpoint_config.clear()
+            endpoint_config.pop(unique_id, None)
+
+        _configured_endpoint_data_by_gateway[self._gateway_id] = current_endpoint_data
         for i in parsed["endpoints"]:
             device_unique_id = str(i["id_endpoint"]) + "_" + str(i["id_device"])
 
@@ -1612,6 +1724,10 @@ class MessageHandler:
     async def parse_devices_data(self, parsed, transaction_id):
         """Parse device data."""
         LOGGER.debug("parse_devices_data : %s", parsed)
+        config_file_data = self._config_file_data
+        removed_configured_radio_endpoint_uids = (
+            self._removed_configured_radio_endpoint_uids
+        )
         devices = []
         seen_unique_ids = {}  # Track unique_ids to detect collisions
 
@@ -2268,6 +2384,9 @@ class MessageHandler:
             for endpoint in i["endpoints"]:
                 if endpoint["error"] != 0:
                     cdata_poll_complete = True
+                    self._fail_tracked_cdata_reply(
+                        transaction_id, i.get("id"), endpoint
+                    )
                     continue
 
                 if endpoint["error"] == 0 and len(endpoint["cdata"]) > 0:

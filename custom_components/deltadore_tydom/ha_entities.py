@@ -53,7 +53,13 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorEntityDescription,
 )
-from homeassistant.components.light import LightEntity, ColorMode, ATTR_BRIGHTNESS
+from homeassistant.components.light import (
+    ATTR_BRIGHTNESS,
+    ATTR_COLOR_TEMP_KELVIN,
+    ATTR_XY_COLOR,
+    ColorMode,
+    LightEntity,
+)
 from homeassistant.components.update import (
     UpdateEntity,
     UpdateEntityFeature,
@@ -66,6 +72,10 @@ from homeassistant.components.alarm_control_panel import (
 from homeassistant.util.percentage import (
     percentage_to_ranged_value,
     ranged_value_to_percentage,
+)
+from homeassistant.util.color import (
+    color_temperature_kelvin_to_mired,
+    color_temperature_mired_to_kelvin,
 )
 from homeassistant.components.alarm_control_panel import (
     AlarmControlPanelEntityFeature,
@@ -116,6 +126,7 @@ from .tydom.tydom_devices import (
     TydomInterrupter,
     TydomAlarmCommandError,
     TydomOpenIssuesNotReadyError,
+    TydomProductDefectsError,
     get_twc_scene_action,
     is_tywell_control_type,
 )
@@ -717,7 +728,6 @@ class GenericSensor(SensorEntity):
         "jobsRM",
         "indexTimeOn",
         "timeOnCpt",
-        "loadSheddingOn",
         "maintenanceNeeded",
         # TYDOM gateway firmware, protocol and registration telemetry.
         "apiMode",
@@ -2123,6 +2133,9 @@ class HAEnergy(SensorEntity, HAEntity):
         "energyIndexECSWatt": SensorDeviceClass.ENERGY,
         "energyIndexHeatGas": SensorDeviceClass.ENERGY,
         "energyIndex": SensorDeviceClass.ENERGY,
+        # The reported total gas index represents litres, not watt-hours.
+        "energyIndex_GAS_TOTAL": SensorDeviceClass.GAS,
+        "energyIndex_WATER_TOTAL": SensorDeviceClass.WATER,
         "energyDistrib": SensorDeviceClass.ENERGY,
         "outTemperature": SensorDeviceClass.TEMPERATURE,
         # Instant consumption reading (see energyInstant in
@@ -2210,6 +2223,8 @@ class HAEnergy(SensorEntity, HAEntity):
         "energyIndexECSWatt": UnitOfEnergy.WATT_HOUR,
         "energyIndexHeatGas": UnitOfEnergy.WATT_HOUR,
         "energyIndex": UnitOfEnergy.WATT_HOUR,
+        "energyIndex_GAS_TOTAL": "L",
+        "energyIndex_WATER_TOTAL": "L",
         "energyDistrib": UnitOfEnergy.WATT_HOUR,
         "outTemperature": UnitOfTemperature.CELSIUS,
         "energyInstant_ELEC_A": UnitOfElectricCurrent.AMPERE,
@@ -2788,12 +2803,21 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
 
         comfort_mode = metadata.get("comfortMode", {})
         for mode in comfort_mode.get("enum_values", []):
-            if mode not in ["HEATING", "COOLING", "STOP"]:
+            if mode not in ["HEATING", "COOLING", "STOP", "NO_REGUL"]:
                 add_preset(mode)
 
         thermic_level = metadata.get("thermicLevel", {})
-        for mode in thermic_level.get("enum_values", []):
-            if mode not in ["STOP", "AUTO"]:
+        thermic_level_values = thermic_level.get("enum_values", [])
+        # NO_REGUL is an internal TYDOM state, not a user-selectable preset.
+        # When reported, the live state can legitimately resolve to
+        # PRESET_NONE; remember this capability so only these entities expose
+        # the corresponding "no preset" option.
+        self._has_no_regul_thermic_level = "NO_REGUL" in thermic_level_values
+        self._has_no_regul_preset = self._has_no_regul_thermic_level or (
+            "NO_REGUL" in comfort_mode.get("enum_values", [])
+        )
+        for mode in thermic_level_values:
+            if mode not in ["STOP", "AUTO", "NO_REGUL"]:
                 add_preset(mode)
 
         # Add common presets if available
@@ -2912,9 +2936,12 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         # setpoint and never carry the thermicLevel order register, so they
         # keep their previous behaviour intact.
         metadata = self._device._metadata
+        setpoint_attributes = ("setpoint", "heatSetpoint", "coolSetpoint")
+        if not self._device.uses_area_local_mode:
+            setpoint_attributes += ("heatingSetpoint",)
         has_setpoint_meta = metadata is not None and any(
             attr in metadata and ("min" in metadata[attr] or "max" in metadata[attr])
-            for attr in ("setpoint", "heatSetpoint", "coolSetpoint")
+            for attr in setpoint_attributes
         )
         # The metadata endpoint is not guaranteed to be available when HA builds
         # the entity.  TYWELL Control and Typass ATL zones nevertheless expose
@@ -2924,7 +2951,7 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         # control entirely.
         has_live_setpoint = any(
             getattr(self._device, attribute, None) is not None
-            for attribute in ("setpoint", "heatSetpoint", "coolSetpoint")
+            for attribute in setpoint_attributes
         )
         has_live_setpoint_bounds = any(
             getattr(self._device, attribute, None) is not None
@@ -3064,6 +3091,52 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
             and "w" in thermic_level_permission
             and {"AUTO", "ECO", "COMFORT"}.issubset(thermic_level_values)
         )
+        use_mode_meta = (metadata or {}).get("useMode")
+        use_mode_permission = (
+            use_mode_meta.get("permission", "")
+            if isinstance(use_mode_meta, dict)
+            else ""
+        )
+        use_mode_values = (
+            set(use_mode_meta.get("enum_values") or [])
+            if isinstance(use_mode_meta, dict)
+            else set()
+        )
+        heat_setpoint_meta = (metadata or {}).get("heatSetpoint")
+        override_setpoint_meta = (metadata or {}).get("overrideSetpoint")
+        override_time_meta = (metadata or {}).get("overrideRemainingTime")
+        self._uses_scheduled_local_mode = (
+            self._uses_local_mode
+            and not self._is_area_controlled
+            and not self._device.uses_area_local_mode
+            and isinstance(heat_setpoint_meta, dict)
+            and {"r", "w"}.issubset(heat_setpoint_meta.get("permission", ""))
+            # RF7110 exposes overrideThermicLevel too. Only bypass the
+            # pilot-wire guard when the complete temperature override exists.
+            and (
+                "overrideThermicLevel" not in (metadata or {})
+                or (
+                    "OVERRIDE" in use_mode_values
+                    and isinstance(override_setpoint_meta, dict)
+                    and "w" in override_setpoint_meta.get("permission", "")
+                    and isinstance(override_time_meta, dict)
+                    and {"r", "w"}.issubset(override_time_meta.get("permission", ""))
+                )
+            )
+            and {"STOP", "ABSENCE"}.issubset(self._local_mode_values)
+            and {"r", "w"}.issubset(use_mode_permission)
+            and {"SCHED", "MANUAL"}.issubset(use_mode_values)
+        )
+        self._supports_scheduled_temperature_override = (
+            self._uses_scheduled_local_mode
+            and "OVERRIDE" in use_mode_values
+            and isinstance(heat_setpoint_meta, dict)
+            and "w" in heat_setpoint_meta.get("permission", "")
+            and isinstance(override_setpoint_meta, dict)
+            and "w" in override_setpoint_meta.get("permission", "")
+            and isinstance(override_time_meta, dict)
+            and {"r", "w"}.issubset(override_time_meta.get("permission", ""))
+        )
         # A zone that carries localMode is driven through it exclusively.  It
         # would otherwise also satisfy the pilot-wire test when it exposes no
         # setpoint, and the two paths disagree: most properties check
@@ -3079,6 +3152,42 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
             and not has_cool_enum_meta
         )
 
+        # The Tybox Home RF 210 / PAC profile exposes a writable localMode
+        # (NORMAL, STOP, ANTI_FROST, ABSENCE), a SCHED useMode, and the
+        # internal thermicLevel NO_REGUL marker. Use localMode to keep ABSENCE
+        # distinct from ANTI_FROST, and STOP for the HVAC state. Requiring the
+        # full capability set keeps X3D heating-only, fil-pilote, and
+        # Tywell/Typass area climate profiles on their existing paths. Do not
+        # expose ANTI_FROST as a selectable preset: live testing showed TYDOM
+        # restoring the schedule after a localMode-only write.
+        local_mode_meta = metadata.get("localMode", {})
+        use_mode_meta = metadata.get("useMode", {})
+        local_mode_values = (
+            set(local_mode_meta.get("enum_values", []))
+            if isinstance(local_mode_meta, dict)
+            else set()
+        )
+        self._uses_local_mode_presets = (
+            not self._is_filpilote
+            and not self._uses_local_mode
+            and not self._device.is_area_trv
+            and not self._device.is_derived_area_climate
+            and self._has_no_regul_thermic_level
+            and (has_setpoint_meta or has_live_setpoint)
+            and isinstance(local_mode_meta, dict)
+            and "r" in local_mode_meta.get("permission", "")
+            and "w" in local_mode_meta.get("permission", "")
+            and {"NORMAL", "STOP", "ANTI_FROST", "ABSENCE"}.issubset(local_mode_values)
+            and isinstance(use_mode_meta, dict)
+            and "SCHED" in use_mode_meta.get("enum_values", [])
+        )
+        if self._uses_local_mode_presets:
+            # Away is the only additional preset whose write has been verified.
+            # Frost remains visible in the existing local-mode diagnostic until
+            # TYDOM's complete command sequence can be confirmed.
+            self._attr_preset_modes = [PRESET_AWAY]
+            self._attr_supported_features |= ClimateEntityFeature.PRESET_MODE
+
         if self._is_filpilote:
             self._attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT]
             self._attr_preset_modes = [
@@ -3093,13 +3202,14 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
             self._attr_supported_features &= ~ClimateEntityFeature.TARGET_TEMPERATURE
 
         if self._uses_local_mode:
-            # RE2020 area controllers retain their advertised heating/cooling
-            # modes; only the legacy heating-only zones reduce this list.
+            # Keep the advertised area modes intact. Standalone local-mode
+            # zones use the smaller set supported by their own endpoint.
             if not self._device.uses_area_local_mode:
                 self._attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT]
-            # Mixed profiles may additionally advertise real Eco/Comfort/Auto
-            # choices on thermicLevel; retain those while keeping localMode as
-            # the source for off and absence.
+                if self._uses_scheduled_local_mode:
+                    self._attr_hvac_modes.append(HVACMode.AUTO)
+            # Mixed profiles may additionally advertise Eco/Comfort on
+            # thermicLevel while localMode controls Off and Absence.
             self._attr_preset_modes = []
             if self._uses_local_mode_thermic_presets:
                 if "ECO" in thermic_level_values:
@@ -3162,15 +3272,20 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
                 | ClimateEntityFeature.TURN_OFF
                 | ClimateEntityFeature.FAN_MODE
             )
-        if not self._device.is_area_trv:
-            return features
-
-        return (features | ClimateEntityFeature.TARGET_TEMPERATURE) & ~(
-            ClimateEntityFeature.TURN_OFF
-            | ClimateEntityFeature.TURN_ON
-            | ClimateEntityFeature.PRESET_MODE
-            | ClimateEntityFeature.FAN_MODE
-        )
+        if self._device.is_area_trv:
+            return (features | ClimateEntityFeature.TARGET_TEMPERATURE) & ~(
+                ClimateEntityFeature.TURN_OFF
+                | ClimateEntityFeature.TURN_ON
+                | ClimateEntityFeature.PRESET_MODE
+                | ClimateEntityFeature.FAN_MODE
+            )
+        if (
+            self._uses_scheduled_local_mode
+            and not self._supports_scheduled_temperature_override
+            and self.hvac_mode == HVACMode.AUTO
+        ):
+            return features & ~ClimateEntityFeature.TARGET_TEMPERATURE
+        return features
 
     @property
     def hvac_modes(self) -> list[HVACMode]:
@@ -3199,12 +3314,32 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
             and "ABSENCE" in local_mode_metadata.get("enum_values", [])
         ) or getattr(self._device, "localMode", None) == "ABSENCE"
 
+    def _can_clear_generic_absence(self) -> bool:
+        """Check that this generic profile advertises a safe way to leave Away."""
+        metadata = (self._device._metadata or {}).get("localMode", {})
+        return (
+            not self._device.is_area_trv
+            and not self._device.is_area_controlled
+            and not self._uses_local_mode
+            and not self._uses_local_mode_presets
+            and not self._is_filpilote
+            and isinstance(metadata, dict)
+            and {"r", "w"}.issubset(metadata.get("permission") or "")
+            and {"NORMAL", "ABSENCE"}.issubset(metadata.get("enum_values") or [])
+        )
+
     @property
     def preset_modes(self) -> list[str]:
         """Expose the standard Away preset when TYDOM reports absence mode."""
         modes = list(self._attr_preset_modes)
         if self._supports_absence_mode() and PRESET_AWAY not in modes:
             modes.append(PRESET_AWAY)
+        if (
+            modes
+            and (self._has_no_regul_preset or self._can_clear_generic_absence())
+            and PRESET_NONE not in modes
+        ):
+            modes.append(PRESET_NONE)
         return modes
 
     def _get_command_tracker(self) -> ClimateCommandTracker:
@@ -3470,13 +3605,25 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         if self._device.is_area_trv:
             return HVACMode.HEAT
 
+        if (
+            getattr(self, "_uses_local_mode_presets", False)
+            and getattr(self._device, "localMode", None) == "STOP"
+        ):
+            return HVACMode.OFF
+
         if self._uses_local_mode:
             local_mode = getattr(self._device, "localMode", None)
-            # localMode is the zone's on/off order. A separate thermicLevel
-            # frost-protection switch must not turn an enabled zone Off (#540).
-            if local_mode in self.OFF_LOCAL_MODES:
+            if local_mode in self.OFF_LOCAL_MODES and not (
+                self._uses_scheduled_local_mode and local_mode == "ANTI_FROST"
+            ):
                 return HVACMode.OFF
             if local_mode is not None:
+                if (
+                    self._uses_scheduled_local_mode
+                    and local_mode == "NORMAL"
+                    and getattr(self._device, "useMode", None) in {"SCHED", "OVERRIDE"}
+                ):
+                    return HVACMode.AUTO
                 authorization = getattr(self._device, "authorization", None)
                 if authorization == "STOP":
                     return HVACMode.OFF
@@ -3545,6 +3692,12 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
                 else HVACAction.IDLE
             )
 
+        if (
+            getattr(self, "_uses_local_mode_presets", False)
+            and getattr(self._device, "localMode", None) == "STOP"
+        ):
+            return HVACAction.OFF
+
         if getattr(self, "_is_filpilote", False):
             # No temperature feedback exists, so we cannot distinguish heating
             # from idle: report OFF when the order is STOP, HEATING otherwise.
@@ -3554,11 +3707,18 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         if self._uses_local_mode:
             if self._resolve_hvac_mode() == HVACMode.OFF:
                 return HVACAction.OFF
-            # The app's frost switch is distinct from localMode. It can
-            # withdraw every setpoint while leaving the zone enabled. Without
-            # an active target, do not claim that the zone is delivering heat.
+            # Frost protection can leave the zone enabled while withholding a
+            # usable heating target. Keep the recent Tywell behavior intact.
             if getattr(self._device, "thermicLevel", None) == "ANTI_FROST":
                 return HVACAction.IDLE
+            if self._uses_scheduled_local_mode:
+                if getattr(self._device, "loadSheddingOn", False) is True:
+                    return HVACAction.IDLE
+                if (
+                    getattr(self._device, "openingDetected", False) is True
+                    and getattr(self._device, "antiFrostWhenOff", None) is False
+                ):
+                    return HVACAction.IDLE
 
         authorization = getattr(self._device, "authorization", None)
         thermic_level = getattr(self._device, "thermicLevel", None)
@@ -3641,17 +3801,32 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         if self._device.general_control_lock == "off":
             return None
         if self._uses_local_mode:
-            if self._resolve_hvac_mode() == HVACMode.OFF:
+            local_mode = getattr(self._device, "localMode", None)
+            scheduled_anti_frost = (
+                self._uses_scheduled_local_mode and local_mode == "ANTI_FROST"
+            )
+            if self._resolve_hvac_mode() == HVACMode.OFF and not scheduled_anti_frost:
                 return None
             if (
-                getattr(self._device, "localMode", None) == "NORMAL"
+                local_mode == "NORMAL"
                 and getattr(self._device, "thermicLevel", None) in self.OFF_LOCAL_MODES
             ):
-                # An enabled zone can still be in frost protection, with no
-                # active heating target. In particular, the area's 30 C frost
-                # feedback is not a heating consigne. Absence keeps its own
-                # reported target; requested temperatures stay separate above.
+                # An enabled zone can still be in frost protection. Keep the
+                # area's frost feedback separate from the saved heating target.
                 return None
+            if self._uses_scheduled_local_mode:
+                local_mode_setpoint = self._device._active_local_mode_setpoint()
+                if local_mode_setpoint is not None:
+                    setpoint = getattr(self._device, local_mode_setpoint, None)
+                    if setpoint is not None:
+                        return float(setpoint)
+                if (
+                    local_mode == "NORMAL"
+                    and getattr(self._device, "useMode", None) == "SCHED"
+                ):
+                    scheduled = getattr(self._device, "heatSetpoint", None)
+                    if scheduled is not None:
+                        return float(scheduled)
         if not self._device.is_area_trv and getattr(self._device, "useMode", None) in {
             "MANUAL",
             "OVERRIDE",
@@ -3665,6 +3840,15 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
             )
             if setpoint is not None:
                 return float(setpoint)
+
+        if (
+            not self._is_area_controlled
+            and getattr(self._device, "_temperature_command_name", lambda: None)()
+            == "heatingSetpoint"
+        ):
+            heating_setpoint = getattr(self._device, "heatingSetpoint", None)
+            if heating_setpoint is not None:
+                return float(heating_setpoint)
 
         if hasattr(self._device, "hvacMode"):
             hvac_mode = getattr(self._device, "hvacMode", None)
@@ -3808,10 +3992,30 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
                     "hvac_mode", hvac_mode, self._device.set_thermic_level("COMFORT")
                 )
             return
+        if self._uses_scheduled_local_mode and hvac_mode in (
+            HVACMode.OFF,
+            HVACMode.HEAT,
+            HVACMode.AUTO,
+        ):
+
+            async def set_scheduled_zone_mode() -> None:
+                if hvac_mode == HVACMode.OFF:
+                    await self._device.set_local_mode("STOP")
+                    return
+
+                if getattr(self._device, "localMode", None) != "NORMAL":
+                    await self._device.set_local_mode("NORMAL")
+                use_mode = "SCHED" if hvac_mode == HVACMode.AUTO else "MANUAL"
+                if getattr(self._device, "useMode", None) != use_mode:
+                    await self._device.set_use_mode(use_mode)
+
+            await self._async_track_command(
+                "hvac_mode", hvac_mode, set_scheduled_zone_mode()
+            )
+            return
         if self._uses_local_mode and hvac_mode in (HVACMode.OFF, HVACMode.HEAT):
-            # Drive the same register the app does.  Writing comfortMode STOP
-            # instead would stop the zone through the season register, which is
-            # not the state the app's on/off button produces.
+            # Keep the established app-compatible behaviour for localMode
+            # zones that do not advertise the separate schedule/manual register.
             await self._async_track_command(
                 "hvac_mode",
                 hvac_mode,
@@ -3840,6 +4044,12 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
             if level == "ECO":
                 return PRESET_ECO
             if level == "ANTI_FROST":
+                return PRESET_AWAY
+            return PRESET_NONE
+        if getattr(self, "_uses_local_mode_presets", False):
+            # ABSENCE is the confirmed Away preset. ANTI_FROST remains visible
+            # from the local-mode diagnostic; it is not aliased to Away.
+            if getattr(self._device, "localMode", None) == "ABSENCE":
                 return PRESET_AWAY
             return PRESET_NONE
         if self._uses_local_mode:
@@ -3953,6 +4163,31 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
                     "preset_mode", preset_mode, self._device.set_thermic_level("AUTO")
                 )
             return
+        if getattr(self, "_uses_local_mode_presets", False):
+            local_mode = getattr(self._device, "localMode", None)
+            if preset_mode == PRESET_AWAY:
+                target_local_mode = "ABSENCE"
+            elif preset_mode == PRESET_NONE and local_mode == "ABSENCE":
+                # Only clear Away. In STOP or ANTI_FROST, writing NORMAL would
+                # restart regulation or overwrite the active frost state.
+                target_local_mode = "NORMAL"
+            else:
+                return
+
+            if self._device.is_area_controlled:
+                operation = self._device._tydom_client.put_area_data(
+                    self._device.area_id, "localMode", target_local_mode
+                )
+            else:
+                operation = self._device._tydom_client.put_devices_data(
+                    self._device._id,
+                    self._device._endpoint,
+                    "localMode",
+                    target_local_mode,
+                )
+            await self._async_track_command("preset_mode", preset_mode, operation)
+            return
+
         if preset_mode == PRESET_AWAY and self._supports_absence_mode():
             local_mode_metadata = (self._device._metadata or {}).get("localMode", {})
             if (
@@ -3981,6 +4216,14 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
                     )
             return
         if preset_mode == PRESET_NONE:
+            if (
+                self._can_clear_generic_absence()
+                and getattr(self._device, "localMode", None) == "ABSENCE"
+            ):
+                operation = self._device._tydom_client.put_devices_data(
+                    self._device._id, self._device._endpoint, "localMode", "NORMAL"
+                )
+                await self._async_track_command("preset_mode", preset_mode, operation)
             return
         tydom_preset = "ANTI_FROST" if preset_mode == PRESET_AWAY else preset_mode
         # Try to set comfortMode first
@@ -4021,6 +4264,23 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
     async def async_set_temperature(self, **kwargs):
         """Set new target temperature."""
         temperature = kwargs.get(ATTR_TEMPERATURE)
+        if self._uses_scheduled_local_mode and self.hvac_mode == HVACMode.AUTO:
+            if (
+                self._supports_scheduled_temperature_override
+                and getattr(self._device, "useMode", None) == "SCHED"
+            ):
+                await self._async_track_command(
+                    "temperature",
+                    temperature,
+                    self._device.set_scheduled_override_temperature(str(temperature)),
+                )
+                return
+            if not self._supports_scheduled_temperature_override:
+                raise HomeAssistantError(
+                    "Switch to Heat mode before changing a temperature while "
+                    "following the schedule."
+                )
+
         self._device.validate_temperature(temperature)
         if self._device.is_area_trv:
             # Area thermostat commands use a JSON numeric value. The physical
@@ -4595,7 +4855,16 @@ class HaLight(LightEntity, HAEntity):
         self._attr_unique_id = f"{self._device.device_id}_light"
         self._attr_name = None  # primary entity inherits device name
         self._registered_sensors = []
-        if self._device.supports_brightness:
+        color_modes = set()
+        if self._device.supports_color_xy:
+            color_modes.add(ColorMode.XY)
+        if self._device.supports_color_temp:
+            color_modes.add(ColorMode.COLOR_TEMP)
+        if color_modes:
+            # HA rejects BRIGHTNESS or ONOFF next to a colour mode; both of these
+            # already imply brightness. color_mode is reported dynamically.
+            self._attr_supported_color_modes = color_modes
+        elif self._device.supports_brightness:
             self._attr_color_mode = ColorMode.BRIGHTNESS
             if self._attr_supported_color_modes is None:
                 self._attr_supported_color_modes = set()
@@ -4655,6 +4924,52 @@ class HaLight(LightEntity, HAEntity):
         return False
 
     @property
+    def color_mode(self) -> ColorMode | str | None:
+        """Return the active color mode, read from the gateway on colour bulbs."""
+        supported = self._attr_supported_color_modes
+        if ColorMode.XY not in supported and ColorMode.COLOR_TEMP not in supported:
+            return self._attr_color_mode
+
+        reported = {"temp": ColorMode.COLOR_TEMP, "xy": ColorMode.XY}.get(
+            self._device.color_mode_name
+        )
+        if reported in supported:
+            return reported
+        # HA raises on a lit light without a mode. Same fallback as Hue's v2 light.
+        if ColorMode.COLOR_TEMP in supported and (
+            ColorMode.XY not in supported or self._device.color_temp_mired is not None
+        ):
+            return ColorMode.COLOR_TEMP
+        return ColorMode.XY
+
+    @property
+    def xy_color(self) -> tuple[float, float] | None:
+        """Return the xy color."""
+        return self._device.color_xy
+
+    @property
+    def color_temp_kelvin(self) -> int | None:
+        """Return the color temperature in Kelvin."""
+        mired = self._device.color_temp_mired
+        return color_temperature_mired_to_kelvin(mired) if mired is not None else None
+
+    @property
+    def min_color_temp_kelvin(self) -> int:
+        """Return the warmest color temperature this bulb supports."""
+        limits = self._device.mired_limits
+        if limits is None:
+            return super().min_color_temp_kelvin
+        return color_temperature_mired_to_kelvin(limits[1])
+
+    @property
+    def max_color_temp_kelvin(self) -> int:
+        """Return the coldest color temperature this bulb supports."""
+        limits = self._device.mired_limits
+        if limits is None:
+            return super().max_color_temp_kelvin
+        return color_temperature_mired_to_kelvin(limits[0])
+
+    @property
     def icon(self) -> str:
         """Return the icon for the light based on state."""
         if self.is_on:
@@ -4678,7 +4993,18 @@ class HaLight(LightEntity, HAEntity):
                     self.BRIGHTNESS_SCALE, kwargs[ATTR_BRIGHTNESS]
                 )
             )
-        await self._device.turn_on(brightness)
+        xy = None
+        if self._device.supports_color_xy:
+            xy = kwargs.get(ATTR_XY_COLOR)
+        mired = None
+        if self._device.supports_color_temp and ATTR_COLOR_TEMP_KELVIN in kwargs:
+            # HA's process_turn_on_params passes the requested kelvin unclamped.
+            kelvin = max(
+                self.min_color_temp_kelvin,
+                min(self.max_color_temp_kelvin, kwargs[ATTR_COLOR_TEMP_KELVIN]),
+            )
+            mired = color_temperature_kelvin_to_mired(kelvin)
+        await self._device.set_light_state(brightness, xy, mired)
 
     async def async_turn_off(self, **kwargs):
         """Turn device off."""
@@ -5033,6 +5359,15 @@ class HaAlarm(AlarmControlPanelEntity, HAEntity):
     async def async_get_open_issues(self) -> list:
         """Return the products the central currently reports as blocking arming."""
         return await self._device.get_open_issues()
+
+    async def async_get_product_defects(
+        self, defect_type: str = "CURRENT_DEFECTS"
+    ) -> list:
+        """Return per-product records of a CS8000 defect history view."""
+        try:
+            return await self._device.get_product_defects(defect_type)
+        except TydomProductDefectsError as err:
+            raise HomeAssistantError(str(err)) from err
 
     async def async_get_alarm_products(self) -> dict[str, list[dict[str, Any]]]:
         """Return the products and zones configured on the alarm."""
@@ -5442,11 +5777,13 @@ class HASensor(SensorEntity, HAEntity):
     _attr_should_poll = False
     _attr_has_entity_name = True
 
-    def __init__(self, device: TydomDevice, hass) -> None:
+    def __init__(self, device: TydomDevice, hass, *, set_primary: bool = True) -> None:
         """Initialize HASensor."""
         self.hass = hass
         self._device = device
-        self._device._ha_device = self
+        self._set_primary = set_primary
+        if self._set_primary:
+            self._device._ha_device = self
         battery_attributes = self._device.battery_level_attributes
         self.sensor_classes = dict.fromkeys(
             battery_attributes, SensorDeviceClass.BATTERY
@@ -5464,11 +5801,20 @@ class HASensor(SensorEntity, HAEntity):
         self._attr_name = None  # primary entity inherits device name
         self._registered_sensors = []
 
+    def get_sensors(self):
+        """Classify Tywell battery readings even when they arrive after setup."""
+        for attribute in self._device.battery_level_attributes:
+            self.sensor_classes[attribute] = SensorDeviceClass.BATTERY
+            self.state_classes[attribute] = SensorStateClass.MEASUREMENT
+            self.units[attribute] = PERCENTAGE
+        return super().get_sensors()
+
     async def async_added_to_hass(self) -> None:
         """Refresh on every device push (see HACover for the MRO rationale)."""
         await super().async_added_to_hass()
         self._device.register_callback(self.async_write_ha_state)
-        self._device._ha_device = self
+        if self._set_primary:
+            self._device._ha_device = self
 
     async def async_will_remove_from_hass(self) -> None:
         """Remove the push callback registered in async_added_to_hass."""
