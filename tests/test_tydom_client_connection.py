@@ -873,6 +873,25 @@ class TestManagedConnection(IsolatedAsyncioTestCase):
         self.assertIsNone(client._connection)
         self.assertFalse(client._connection_ready)
 
+    async def test_each_connection_requests_the_metadata(self) -> None:
+        """A reply lost with the previous socket must be requested again."""
+        client = self._client()
+        client.send_message = AsyncMock()
+
+        for _ in range(2):
+            client.send_message.reset_mock()
+            client._connection = _websocket()
+            await client._initialise_connection(client._connection)
+            requests = [
+                request.kwargs.get("msg")
+                for request in client.send_message.await_args_list
+            ]
+            for url in ("/devices/meta", "/devices/cmeta"):
+                self.assertEqual(requests.count(url), 1)
+            self.assertLess(
+                requests.index("/devices/meta"), requests.index("/devices/data")
+            )
+
     async def test_concurrent_initialisation_opens_one_socket(self) -> None:
         """Concurrent callers must share one initialised connection."""
         client = self._client()

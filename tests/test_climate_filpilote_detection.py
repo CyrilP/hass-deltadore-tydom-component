@@ -410,6 +410,18 @@ def _rf6600fp(*, authorization="HEATING", thermic_level="ECO"):
     return entity, client
 
 
+class MissingMetadataTests(TestCase):
+    """Create the climate even when /devices/meta was not received."""
+
+    def test_climate_is_created_without_metadata(self) -> None:
+        """Live data is enough to expose the thermostat."""
+        entity, _client = _thermostat(
+            metadata=None, data={"setpoint": 19.0, "temperature": 20.0}
+        )
+        self.assertFalse(entity._uses_local_mode)
+        self.assertIn(HVACMode.OFF, entity.hvac_modes)
+
+
 class FilPiloteDetectionTests(TestCase):
     """Ensure _is_filpilote correctly discriminates pilot-wire zones."""
 

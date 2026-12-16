@@ -705,8 +705,10 @@ class TydomClient:
         await self.get_groups()
         if self._shutting_down:
             return
-        await self.get_devices_meta()
-        await self.get_devices_cmeta()
+        # The cache records requests, not replies: a reply may have been lost
+        # with the previous socket.
+        await self.get_devices_meta(force_refresh=True)
+        await self.get_devices_cmeta(force_refresh=True)
         await self.get_devices_data()
         await self.get_areas_data()
         await self.get_home_climate_data()
