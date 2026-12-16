@@ -1,4 +1,21 @@
 {
+    "config": {
+        "step": {
+            "reconfigure": {
+                "title": "Delta Dore Tydom neu konfigurieren",
+                "description": "Aktualisieren Sie die Zugangsdaten für {name}. Im Cloud-Modus wird das Passwort Ihres Delta Dore-Kontos nur zum Abrufen des Gateway-Passworts verwendet und nicht gespeichert.",
+                "data": {
+                    "email": "E-Mail-Adresse des Delta Dore-Cloud-Kontos",
+                    "password": "Passwort des Delta Dore-Cloud-Kontos",
+                    "host": "IP-Adresse/Hostname von Tydom oder Mediation ('mediation.tydom.com' für den Cloud-Modus)",
+                    "tydom_password": "Tydom-Passwort"
+                }
+            }
+        },
+        "abort": {
+            "reconfigure_successful": "Neukonfiguration erfolgreich"
+        }
+    },
     "entity": {
         "update": {
             "firmware": {

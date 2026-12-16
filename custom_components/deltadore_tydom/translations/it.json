@@ -1,4 +1,21 @@
 {
+    "config": {
+        "step": {
+            "reconfigure": {
+                "title": "Riconfigura Delta Dore Tydom",
+                "description": "Aggiorna le credenziali di {name}. In modalità cloud, la password dell'account Delta Dore serve solo a recuperare la password del gateway e non viene salvata.",
+                "data": {
+                    "email": "Email dell'account cloud Delta Dore",
+                    "password": "Password dell'account cloud Delta Dore",
+                    "host": "IP/nome host di Tydom o della mediazione (usa 'mediation.tydom.com' per la modalità cloud)",
+                    "tydom_password": "Password Tydom"
+                }
+            }
+        },
+        "abort": {
+            "reconfigure_successful": "Riconfigurazione completata"
+        }
+    },
     "entity": {
         "update": {
             "firmware": {

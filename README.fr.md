@@ -196,7 +196,7 @@ Champ | Obligatoire | Description
 -- | -- | --
 Hôte | Oui | Nom d'hôte ou adresse IP du TYDOM local, ou `mediation.tydom.com` pour une connexion cloud.
 Adresse MAC | Oui | Adresse MAC de la passerelle sous la forme de 12 caractères hexadécimaux sans séparateurs.
-E-mail et mot de passe Delta Dore | Mode cloud | Identifiants du compte Delta Dore contenant la passerelle. Ils servent à récupérer son mot de passe de passerelle.
+E-mail et mot de passe Delta Dore | Mode cloud | Identifiants du compte Delta Dore contenant la passerelle. Ils servent à récupérer son mot de passe de passerelle ; le mot de passe du compte n'est pas conservé. Après un changement de mot de passe Delta Dore, utilisez **Reconfigurer** sur l'intégration pour le saisir à nouveau.
 Mot de passe TYDOM | Mode manuel | Mot de passe de la passerelle, différent du mot de passe ordinaire du compte Delta Dore.
 Intervalle de rafraîchissement | Oui | Intervalle de rafraîchissement périodique compris entre 1 et 1 440 minutes ; la valeur par défaut est de 30 minutes. Les événements transmis en temps réel restent actifs entre les rafraîchissements.
 Zones Présent, Absent et Nuit | Non | Identifiants de zones TYXAL compris entre 0 et 8, séparés par des virgules, par exemple `1,2,4`. Chaque champ définit les zones armées par le mode d'alarme Home Assistant correspondant.

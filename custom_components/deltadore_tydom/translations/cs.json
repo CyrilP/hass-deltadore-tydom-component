@@ -109,6 +109,16 @@
             "reauth_confirm": {
                 "title": "Re-authenticate Delta Dore Tydom",
                 "description": "The credentials for {name} have expired or are invalid. Please update them."
+            },
+            "reconfigure": {
+                "title": "Překonfigurovat Delta Dore Tydom",
+                "description": "Aktualizujte přihlašovací údaje pro {name}. V cloudovém režimu se heslo k účtu Delta Dore používá pouze k získání hesla brány a neukládá se.",
+                "data": {
+                    "email": "E-mail cloudového účtu Delta Dore",
+                    "password": "Heslo cloudového účtu Delta Dore",
+                    "host": "IP adresa/název hostitele Tydom nebo mediace (pro cloudový režim použijte 'mediation.tydom.com')",
+                    "tydom_password": "Heslo Tydom"
+                }
             }
         },
         "error": {
@@ -136,7 +146,8 @@
             "cannot_connect": "Unable to connect to the device",
             "already_configured": "Device is already configured",
             "reauth_entry_not_found": "Re-authentication entry not found",
-            "reauth_successful": "Re-authentication successful"
+            "reauth_successful": "Re-authentication successful",
+            "reconfigure_successful": "Překonfigurování proběhlo úspěšně"
         }
     },
     "options": {
