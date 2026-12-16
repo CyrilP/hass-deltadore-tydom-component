@@ -1,9 +1,16 @@
 """Regression coverage for the Tybox Home RF 210 preset selector profile."""
 
+import sys
+import types
 from unittest import IsolatedAsyncioTestCase, TestCase
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
-from test_climate_filpilote_detection import _thermostat, entities_module
+from test_climate_filpilote_detection import (
+    _ha_exceptions,
+    _HomeAssistantError,
+    _thermostat,
+    entities_module,
+)
 
 PRESET_AWAY = entities_module.PRESET_AWAY
 PRESET_NONE = entities_module.PRESET_NONE
@@ -281,3 +288,34 @@ class GenericReversibleAbsenceTests(IsolatedAsyncioTestCase):
                 self.assertNotIn(PRESET_NONE, entity.preset_modes)
                 await entity.async_set_preset_mode(PRESET_NONE)
                 client.put_devices_data.assert_not_awaited()
+
+    async def test_general_off_and_away_block_the_clear_command(self):
+        """The new path must not bypass a system-wide heating lock."""
+        for lock in ("off", "absence"):
+            with self.subTest(lock=lock):
+                entity, client = self._zone()
+                client.general_climate = types.SimpleNamespace(lock_reason=lock)
+                with (
+                    patch.dict(
+                        sys.modules, {"homeassistant.exceptions": _ha_exceptions}
+                    ),
+                    self.assertRaises(_HomeAssistantError),
+                ):
+                    await entity.async_set_preset_mode(PRESET_NONE)
+                client.put_devices_data.assert_not_awaited()
+
+    async def test_area_linked_profile_is_not_changed(self):
+        """An endpoint subsequently linked to an area keeps its prior path."""
+        entity, client = self._zone()
+        entity._device.area_id = "area-7"
+        self.assertNotIn(PRESET_NONE, entity.preset_modes)
+        await entity.async_set_preset_mode(PRESET_NONE)
+        client.put_devices_data.assert_not_awaited()
+
+    async def test_missing_permission_is_not_treated_as_writable(self):
+        """Incomplete metadata must not enable an unverified write."""
+        entity, client = self._zone()
+        entity._device._metadata["localMode"]["permission"] = None
+        self.assertNotIn(PRESET_NONE, entity.preset_modes)
+        await entity.async_set_preset_mode(PRESET_NONE)
+        client.put_devices_data.assert_not_awaited()

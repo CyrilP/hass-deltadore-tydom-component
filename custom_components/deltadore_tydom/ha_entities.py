@@ -3324,7 +3324,7 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
             and not self._uses_local_mode_presets
             and not self._is_filpilote
             and isinstance(metadata, dict)
-            and {"r", "w"}.issubset(metadata.get("permission", ""))
+            and {"r", "w"}.issubset(metadata.get("permission") or "")
             and {"NORMAL", "ABSENCE"}.issubset(metadata.get("enum_values") or [])
         )
 
