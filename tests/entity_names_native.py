@@ -777,6 +777,7 @@ class DiagnosticSensorTests(TestCase):
             _metadata={},
             temperature=21.5,
             hygroIn=56.5,
+            loadSheddingOn=False,
             **self.technical_values,
         )
         wrapper = HAEntity()
@@ -786,7 +787,8 @@ class DiagnosticSensorTests(TestCase):
         sensors = wrapper.get_sensors()
         by_attribute = {sensor._attribute: sensor for sensor in sensors}
         self.assertEqual(
-            set(by_attribute), {*self.technical_values, "temperature", "hygroIn"}
+            set(by_attribute),
+            {*self.technical_values, "temperature", "hygroIn", "loadSheddingOn"},
         )
         for attribute in self.technical_values:
             self.assertEqual(
@@ -796,6 +798,7 @@ class DiagnosticSensorTests(TestCase):
         self.assertIsInstance(by_attribute["loadSheddingOn"], GenericBinarySensor)
         self.assertIsNone(by_attribute["temperature"].entity_category)
         self.assertIsNone(by_attribute["hygroIn"].entity_category)
+        self.assertIsNone(by_attribute["loadSheddingOn"].entity_category)
         self.assertEqual(wrapper.get_sensors(), [])
         device.activationCpt = 43
         device.loadSheddingOn = True
