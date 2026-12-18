@@ -17,6 +17,11 @@
         }
     },
     "entity": {
+        "switch": {
+            "gateway_led": {
+                "name": "LED de estado"
+            }
+        },
         "update": {
             "firmware": {
                 "name": "Firmware"
@@ -1656,6 +1661,15 @@
             }
         },
         "binary_sensor": {
+            "gateway_ip_status": {
+                "name": "Red local"
+            },
+            "gateway_internet_status": {
+                "name": "Acceso a Internet"
+            },
+            "radio_firmware_update_available": {
+                "name": "Actualización de los productos de radio"
+            },
             "absence": {
                 "name": "Modo ausencia"
             },
@@ -3100,6 +3114,12 @@
             }
         },
         "select": {
+            "gateway_led_color": {
+                "name": "Color del LED de estado"
+            },
+            "gateway_update_mode": {
+                "name": "Modo de actualización del firmware"
+            },
             "general_climate_mode": {
                 "name": "Modo general",
                 "state": {
@@ -3863,6 +3883,9 @@
             }
         },
         "button": {
+            "reboot_gateway": {
+                "name": "Reiniciar la pasarela"
+            },
             "acknowledge_events": {
                 "name": "Confirmar eventos"
             },
@@ -3959,6 +3982,9 @@
         }
     },
     "exceptions": {
+        "gateway_command_failed": {
+            "message": "La pasarela no aplicó el comando: {error}"
+        },
         "resume_target_unknown": {
             "message": "Esta zona sigue en protección contra heladas y no se conoce ninguna temperatura de consigna confirmada. Elija una temperatura con la acción climate.set_temperature para reactivarla. El modo general de calefacción/climatización debe estar activado."
         },
