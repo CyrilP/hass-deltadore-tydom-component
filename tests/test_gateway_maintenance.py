@@ -184,6 +184,8 @@ def _gateway(**data) -> Tydom:
         put_gateway_update_setup=AsyncMock(),
         update_firmware=AsyncMock(),
         get_gateway_update_status=AsyncMock(),
+        online=True,
+        _connection=SimpleNamespace(closed=False),
     )
     return Tydom(client, "gw", "gw", "gw", "Tydom Gateway", None, None, data)
 
@@ -455,6 +457,40 @@ class GatewayEntityTests(IsolatedAsyncioTestCase):
         gateway = _gateway()
         self.assertFalse(entities_module.GatewayLedSwitch(gateway).available)
         self.assertFalse(entities_module.GatewayLedColorSelect(gateway).available)
+
+    def test_entities_follow_the_gateway_connection(self) -> None:
+        """Cached values are not shown as current once the gateway is gone."""
+        gateway = _gateway(
+            gateway_led=LED,
+            gateway_network_status=NETWORK,
+            gateway_update_status=UPDATE_STATUS,
+            gateway_devices_update_status=DEVICES_UPDATE,
+        )
+        entities = [
+            entities_module.GatewayLedSwitch(gateway),
+            entities_module.GatewayLedColorSelect(gateway),
+            entities_module.GatewayRebootButton(gateway),
+            entities_module.GatewayConnectivitySensor(
+                gateway, "internetAccessStatus", "gateway_internet_status"
+            ),
+            entities_module.GatewayUpdateModeSelect(gateway),
+            entities_module.RadioFirmwareUpdateAvailableSensor(gateway),
+        ]
+        client = gateway._tydom_client
+        self.assertTrue(all(entity.available for entity in entities))
+
+        client._connection.closed = True
+        self.assertFalse(any(entity.available for entity in entities))
+
+        client._connection = None
+        self.assertFalse(any(entity.available for entity in entities))
+
+        client._connection = SimpleNamespace(closed=False)
+        client.online = False
+        self.assertFalse(any(entity.available for entity in entities))
+
+        client.online = True
+        self.assertTrue(all(entity.available for entity in entities))
 
     def test_connectivity_sensor(self) -> None:
         """Connectivity sensor."""

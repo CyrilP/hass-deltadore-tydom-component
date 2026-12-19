@@ -69,6 +69,20 @@ class GatewayEntity(Entity):
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device.device_id)})
         set_entity_name(self, key, placeholders=placeholders)
 
+    @property
+    def available(self) -> bool:
+        """Available only while the gateway connection is open.
+
+        Like the integration's other entities, a closed or missing websocket
+        makes the entity unavailable, so cached resource values are never
+        shown as current once the gateway is disconnected.
+        """
+        client = getattr(self._device, "_tydom_client", None)
+        if client is None or not getattr(client, "online", False):
+            return False
+        connection = getattr(client, "_connection", None)
+        return connection is not None and not getattr(connection, "closed", True)
+
     async def async_added_to_hass(self) -> None:
         """Refresh the entity whenever the gateway publishes new data."""
         await super().async_added_to_hass()
@@ -98,7 +112,7 @@ class GatewayLedSwitch(GatewayEntity, SwitchEntity):
     @property
     def available(self) -> bool:
         """Available once the gateway has reported its LED configuration."""
-        return self._device.led_is_on is not None
+        return super().available and self._device.led_is_on is not None
 
     @property
     def is_on(self) -> bool | None:
@@ -141,7 +155,7 @@ class GatewayLedColorSelect(GatewayEntity, SelectEntity):
     @property
     def available(self) -> bool:
         """Available once the gateway has reported its LED configuration."""
-        return self._device.led_color is not None
+        return super().available and self._device.led_color is not None
 
     @property
     def current_option(self) -> str | None:
@@ -190,7 +204,7 @@ class GatewayConnectivitySensor(GatewayEntity, BinarySensorEntity):
     @property
     def available(self) -> bool:
         """Available once the gateway has reported this status."""
-        return self._attribute in self._device.network_status
+        return super().available and self._attribute in self._device.network_status
 
     @property
     def is_on(self) -> bool | None:
@@ -219,7 +233,7 @@ class GatewayUpdateModeSelect(GatewayEntity, SelectEntity):
     @property
     def available(self) -> bool:
         """Available once the gateway has reported its update mode."""
-        return self._device.update_mode is not None
+        return super().available and self._device.update_mode is not None
 
     @property
     def current_option(self) -> str | None:
@@ -254,7 +268,10 @@ class RadioFirmwareUpdateAvailableSensor(GatewayEntity, BinarySensorEntity):
     @property
     def available(self) -> bool:
         """Available once the gateway has reported the radio firmware status."""
-        return "updateAvailable" in self._device.devices_update_status
+        return (
+            super().available
+            and "updateAvailable" in self._device.devices_update_status
+        )
 
     @property
     def is_on(self) -> bool | None:
