@@ -681,6 +681,7 @@ def _load_client_methods() -> type:
         "LOGGER": MagicMock(),
         "STRUCTURED_LOGGER": MagicMock(),
         "TydomGatewayCommandError": TydomGatewayCommandError,
+        "_GATEWAY_LED_PATH": "/configs/gateway/led",
         "_GATEWAY_COMMAND_ACK_TIMEOUT": 5.0,
         "_GATEWAY_READ_BACK_TIMEOUT": 10.0,
         "_GATEWAY_READ_BACK_DELAY": 0,
