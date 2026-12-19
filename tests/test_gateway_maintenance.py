@@ -835,6 +835,40 @@ class ClientRequestTests(IsolatedAsyncioTestCase):
         )
         client._message_handler.remove_reply.assert_called_once_with("7")
 
+    async def test_optional_404_rejects_a_tracked_led_command_at_once(self) -> None:
+        """A 404 on the LED resource fails the command instead of timing out."""
+        client = self._client()
+        client._gateway_request = client.real_gateway_request
+        client._cmd_prefix = b""
+        tydom_client = MagicMock()
+        client._message_handler = MessageHandler(tydom_client, b"")
+        sent: list[bytes] = []
+
+        async def reply_not_found(request: bytes) -> None:
+            sent.append(request)
+            transaction_id = next(
+                line.split(b":", 1)[1].strip()
+                for line in request.split(b"\r\n")
+                if line.lower().startswith(b"transac-id:")
+            )
+            await client._message_handler.route_response(
+                b"HTTP/1.1 404 Not Found\r\n"
+                b"Uri-Origin: /configs/gateway/led\r\n"
+                b"Transac-Id: " + transaction_id + b"\r\n"
+                b"Content-Type: text/html\r\n\r\nnot found"
+            )
+
+        client.send_bytes = AsyncMock(side_effect=reply_not_found)
+
+        with self.assertRaisesRegex(TydomGatewayCommandError, "HTTP 404"):
+            await asyncio.wait_for(client.put_gateway_led(LED_OFF), timeout=1)
+
+        self.assertEqual(1, len(sent))
+        tydom_client.mark_optional_path_unsupported.assert_called_once_with(
+            "/configs/gateway/led"
+        )
+        self.assertEqual({}, client._message_handler._end_reply_events)
+
     async def test_unsupported_paths_are_skipped(self) -> None:
         """Unsupported paths are skipped."""
         client = self._client()

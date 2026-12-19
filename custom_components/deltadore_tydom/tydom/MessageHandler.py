@@ -872,23 +872,26 @@ class MessageHandler:
                 if transaction_id:
                     self.complete_cdata_poll(transaction_id)
                 if status == 404 and uri_origin in _OPTIONAL_PATHS:
+                    # Expected on older firmware: remember it quietly, but
+                    # still resolve a tracked request below so its caller
+                    # gets the rejection now instead of waiting it out.
                     self.tydom_client.mark_optional_path_unsupported(uri_origin)
                     LOGGER.debug(
                         "TYDOM gateway does not support optional endpoint %s",
                         uri_origin,
                     )
-                    return None
-                # The box rejected the request; surface the error body (an
-                # HTML page naming the cause) instead of dropping it in the
-                # html no-op, and resolve any pending reply right away
-                # instead of letting it time out.
-                LOGGER.warning(
-                    "Request '%s' (%s) rejected with HTTP status %s: %s",
-                    transaction_id,
-                    _sanitize_uri(uri_origin),
-                    status,
-                    (parsed_message.body or b"")[:500],
-                )
+                else:
+                    # The box rejected the request; surface the error body (an
+                    # HTML page naming the cause) instead of dropping it in the
+                    # html no-op, and resolve any pending reply right away
+                    # instead of letting it time out.
+                    LOGGER.warning(
+                        "Request '%s' (%s) rejected with HTTP status %s: %s",
+                        transaction_id,
+                        _sanitize_uri(uri_origin),
+                        status,
+                        (parsed_message.body or b"")[:500],
+                    )
                 if transaction_id and transaction_id in self._end_reply_events:
                     detail = (parsed_message.body or b"").decode(
                         "utf-8", errors="replace"
