@@ -70,7 +70,16 @@ _CLIMATE_META_KEYS = frozenset({"heatSetpoint", "coolSetpoint", "thermicLevel"})
 """Thermostat-only endpoint metadata keys that cannot describe a conso endpoint."""
 
 _OPTIONAL_PATHS = frozenset(
-    {"/moments/file", "/scenarios/file", "/home/hvac/data", "/home/absence"}
+    {
+        "/moments/file",
+        "/scenarios/file",
+        "/home/hvac/data",
+        "/home/absence",
+        "/configs/gateway/led",
+        "/configs/gateway/network/status",
+        "/configs/gateway/update/status",
+        "/devices/update/status",
+    }
 )
 """Feature endpoints absent from some older TYDOM gateway firmware."""
 
@@ -863,23 +872,26 @@ class MessageHandler:
                 if transaction_id:
                     self.complete_cdata_poll(transaction_id)
                 if status == 404 and uri_origin in _OPTIONAL_PATHS:
+                    # Expected on older firmware: remember it quietly, but
+                    # still resolve a tracked request below so its caller
+                    # gets the rejection now instead of waiting it out.
                     self.tydom_client.mark_optional_path_unsupported(uri_origin)
                     LOGGER.debug(
                         "TYDOM gateway does not support optional endpoint %s",
                         uri_origin,
                     )
-                    return None
-                # The box rejected the request; surface the error body (an
-                # HTML page naming the cause) instead of dropping it in the
-                # html no-op, and resolve any pending reply right away
-                # instead of letting it time out.
-                LOGGER.warning(
-                    "Request '%s' (%s) rejected with HTTP status %s: %s",
-                    transaction_id,
-                    _sanitize_uri(uri_origin),
-                    status,
-                    (parsed_message.body or b"")[:500],
-                )
+                else:
+                    # The box rejected the request; surface the error body (an
+                    # HTML page naming the cause) instead of dropping it in the
+                    # html no-op, and resolve any pending reply right away
+                    # instead of letting it time out.
+                    LOGGER.warning(
+                        "Request '%s' (%s) rejected with HTTP status %s: %s",
+                        transaction_id,
+                        _sanitize_uri(uri_origin),
+                        status,
+                        (parsed_message.body or b"")[:500],
+                    )
                 if transaction_id and transaction_id in self._end_reply_events:
                     detail = (parsed_message.body or b"").decode(
                         "utf-8", errors="replace"
@@ -1071,6 +1083,20 @@ class MessageHandler:
             "/events": event_message,
             "/groups/file": self.parse_groups_file,
             "/info": self.parse_msg_info,
+            "/configs/gateway/led": partial(self.parse_gateway_resource, "gateway_led"),
+            "/configs/gateway/network/status": partial(
+                self.parse_gateway_resource, "gateway_network_status"
+            ),
+            "/configs/gateway/update/status": partial(
+                self.parse_gateway_resource, "gateway_update_status"
+            ),
+            "/configs/gateway/update/setup": partial(
+                self.parse_gateway_resource, "gateway_update_setup"
+            ),
+            "/devices/update/status": partial(
+                self.parse_gateway_resource, "gateway_devices_update_status"
+            ),
+            "/configs/gateway/reboot": partial(no_op, "msg_gateway_reboot"),
             "/ping": ping_message,
             "/refresh/all": partial(no_op, "msg_refresh_all"),
             "/scenarios/file": self.parse_scenarios_file,
@@ -1179,6 +1205,29 @@ class MessageHandler:
                 None,
                 None,
                 parsed,
+            )
+        ]
+
+    async def parse_gateway_resource(self, attribute, parsed, transaction_id=None):
+        """Attach one gateway maintenance document to the gateway device.
+
+        Each resource is stored under its own attribute so that a partial
+        refresh (for example only the LED after a change) never erases the
+        values read from ``/info`` or from the other resources.
+        """
+        if not isinstance(parsed, dict):
+            LOGGER.debug("Ignoring non-JSON %s payload: %s", attribute, parsed)
+            return []
+        return [
+            Tydom(
+                self.tydom_client,
+                self.tydom_client.id,
+                self.tydom_client.id,
+                self.tydom_client.id,
+                "Tydom Gateway",
+                None,
+                None,
+                {attribute: parsed},
             )
         ]
 
