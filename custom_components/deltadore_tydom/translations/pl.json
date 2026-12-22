@@ -1,6 +1,134 @@
 {
     "config": {
         "step": {
+            "user": {
+                "title": "Konfiguracja Delta Dore Tydom",
+                "description": "Wybierz tryb konfiguracji. Tryb chmury automatycznie pobiera dane logowania Tydom z Twojego konta Delta Dore. Tryb ręczny wymaga bezpośredniego podania hasła Tydom. Parowanie lokalne za pomocą przycisku pobiera hasło lokalne dopiero po wyraźnym naciśnięciu przycisku bramki.",
+                "data": {
+                    "config_mode": "Tryb konfiguracji"
+                }
+            },
+            "user_manual": {
+                "title": "Konfiguracja Delta Dore Tydom",
+                "description": "Skonfiguruj bramkę Tydom, podając dane logowania ręcznie.",
+                "data_description": {
+                    "entity_mode": "Tryb pełny zachowuje zwykłe ustawienia domyślne. Tryb uproszczony wyłącza encje techniczne; można je później włączyć pojedynczo."
+                },
+                "data": {
+                    "host": "Adres IP/nazwa hosta Tydom lub mediacji",
+                    "mac": "Adres MAC (12 znaków, bez separatorów)",
+                    "password": "Hasło Tydom",
+                    "tydom_password": "Hasło Tydom",
+                    "refresh_interval": "Częstotliwość odświeżania w minutach (domyślnie: 30)",
+                    "zones_away": "Aktywne strefy w trybie alarmu „poza domem” (rozdzielone przecinkami, np. 1,2,4)",
+                    "zones_home": "Aktywne strefy w trybie alarmu „w domu” (rozdzielone przecinkami, np. 1,2,4)",
+                    "zones_night": "Aktywne strefy w trybie alarmu „noc” (rozdzielone przecinkami, np. 1,2,4)",
+                    "pin": "Kod PIN alarmu (opcjonalny, wymagany do sterowania alarmem)",
+                    "entity_mode": "Tryb encji"
+                }
+            },
+            "user_local_pair": {
+                "title": "Sparuj Delta Dore Tydom lokalnie",
+                "description": "Używaj tej opcji tylko dla lokalnej bramki, której hasło jest nieznane. Najpierw wypełnij wszystkie pola. W ostatnim kroku naciśnij fizyczny przycisk bramki i od razu wybierz „Zatwierdź”; nie zmieniaj formularza między naciśnięciem przycisku a zatwierdzeniem. Tymczasowe okno parowania jest używane jednorazowo do pobrania hasła lokalnego; samo hasło nigdy nie jest wyświetlane ani zapisywane w dzienniku.",
+                "data_description": {
+                    "entity_mode": "Tryb pełny zachowuje zwykłe ustawienia domyślne. Tryb uproszczony wyłącza encje techniczne; można je później włączyć pojedynczo."
+                },
+                "data": {
+                    "host": "Adres IP/nazwa hosta lokalnej bramki Tydom",
+                    "mac": "Adres MAC (12 znaków, bez separatorów)",
+                    "refresh_interval": "Częstotliwość odświeżania w minutach (domyślnie: 30)",
+                    "zones_away": "Aktywne strefy w trybie alarmu „poza domem” (rozdzielone przecinkami, np. 1,2,4)",
+                    "zones_home": "Aktywne strefy w trybie alarmu „w domu” (rozdzielone przecinkami, np. 1,2,4)",
+                    "zones_night": "Aktywne strefy w trybie alarmu „noc” (rozdzielone przecinkami, np. 1,2,4)",
+                    "pin": "Kod PIN alarmu (opcjonalny, wymagany do sterowania alarmem)",
+                    "entity_mode": "Tryb encji"
+                }
+            },
+            "user_cloud": {
+                "title": "Konfiguracja Delta Dore Tydom",
+                "description": "Skonfiguruj bramkę Tydom za pomocą konta w chmurze Delta Dore. Hasło Tydom zostanie pobrane automatycznie.",
+                "data_description": {
+                    "entity_mode": "Tryb pełny zachowuje zwykłe ustawienia domyślne. Tryb uproszczony wyłącza encje techniczne; można je później włączyć pojedynczo."
+                },
+                "data": {
+                    "host": "Adres IP/nazwa hosta Tydom lub mediacji (w trybie chmury użyj 'mediation.tydom.com')",
+                    "mac": "Adres MAC (12 znaków, bez separatorów)",
+                    "email": "Adres e-mail konta w chmurze Delta Dore",
+                    "password": "Hasło do konta w chmurze Delta Dore",
+                    "tydom_password": "Hasło Tydom (pobierane automatycznie)",
+                    "refresh_interval": "Częstotliwość odświeżania w minutach (domyślnie: 30)",
+                    "zones_away": "Aktywne strefy w trybie alarmu „poza domem” (rozdzielone przecinkami, np. 1,2,4)",
+                    "zones_home": "Aktywne strefy w trybie alarmu „w domu” (rozdzielone przecinkami, np. 1,2,4)",
+                    "zones_night": "Aktywne strefy w trybie alarmu „noc” (rozdzielone przecinkami, np. 1,2,4)",
+                    "pin": "Kod PIN alarmu (opcjonalny, wymagany do sterowania alarmem)",
+                    "entity_mode": "Tryb encji"
+                }
+            },
+            "discovery_confirm": {
+                "title": "Konfiguracja Delta Dore Tydom",
+                "description": "Wykryto bramkę Tydom ({name}). Wybierz tryb konfiguracji. Parowanie lokalne za pomocą przycisku pobiera hasło lokalne dopiero po wyraźnym naciśnięciu przycisku bramki.",
+                "data": {
+                    "config_mode": "Tryb konfiguracji"
+                }
+            },
+            "discovery_confirm_manual": {
+                "title": "Konfiguracja Delta Dore Tydom",
+                "description": "Wykryto bramkę Tydom ({name}). Skonfiguruj ją, podając dane logowania ręcznie.",
+                "data_description": {
+                    "entity_mode": "Tryb pełny zachowuje zwykłe ustawienia domyślne. Tryb uproszczony wyłącza encje techniczne; można je później włączyć pojedynczo."
+                },
+                "data": {
+                    "host": "Adres IP/nazwa hosta Tydom lub mediacji",
+                    "mac": "Adres MAC (12 znaków, bez separatorów)",
+                    "tydom_password": "Hasło Tydom",
+                    "refresh_interval": "Częstotliwość odświeżania w minutach (domyślnie: 30)",
+                    "zones_away": "Aktywne strefy w trybie alarmu „poza domem” (rozdzielone przecinkami, np. 1,2,4)",
+                    "zones_home": "Aktywne strefy w trybie alarmu „w domu” (rozdzielone przecinkami, np. 1,2,4)",
+                    "zones_night": "Aktywne strefy w trybie alarmu „noc” (rozdzielone przecinkami, np. 1,2,4)",
+                    "pin": "Kod PIN alarmu (opcjonalny, wymagany do sterowania alarmem)",
+                    "entity_mode": "Tryb encji"
+                }
+            },
+            "discovery_confirm_local_pair": {
+                "title": "Sparuj lokalnie wykryte urządzenie Delta Dore Tydom",
+                "description": "Wykryto bramkę Tydom ({name}). Używaj tej opcji tylko wtedy, gdy hasło lokalne jest nieznane. Najpierw wypełnij wszystkie pola. W ostatnim kroku naciśnij fizyczny przycisk bramki i od razu wybierz „Zatwierdź”; nie zmieniaj formularza między naciśnięciem przycisku a zatwierdzeniem. Tymczasowe okno parowania jest używane jednorazowo do pobrania hasła lokalnego; samo hasło nigdy nie jest wyświetlane ani zapisywane w dzienniku.",
+                "data_description": {
+                    "entity_mode": "Tryb pełny zachowuje zwykłe ustawienia domyślne. Tryb uproszczony wyłącza encje techniczne; można je później włączyć pojedynczo."
+                },
+                "data": {
+                    "host": "Adres IP/nazwa hosta lokalnej bramki Tydom",
+                    "mac": "Adres MAC (12 znaków, bez separatorów)",
+                    "refresh_interval": "Częstotliwość odświeżania w minutach (domyślnie: 30)",
+                    "zones_away": "Aktywne strefy w trybie alarmu „poza domem” (rozdzielone przecinkami, np. 1,2,4)",
+                    "zones_home": "Aktywne strefy w trybie alarmu „w domu” (rozdzielone przecinkami, np. 1,2,4)",
+                    "zones_night": "Aktywne strefy w trybie alarmu „noc” (rozdzielone przecinkami, np. 1,2,4)",
+                    "pin": "Kod PIN alarmu (opcjonalny, wymagany do sterowania alarmem)",
+                    "entity_mode": "Tryb encji"
+                }
+            },
+            "discovery_confirm_cloud": {
+                "title": "Konfiguracja Delta Dore Tydom",
+                "description": "Wykryto bramkę Tydom ({name}). Skonfiguruj ją za pomocą konta w chmurze Delta Dore. Hasło Tydom zostanie pobrane automatycznie.",
+                "data_description": {
+                    "entity_mode": "Tryb pełny zachowuje zwykłe ustawienia domyślne. Tryb uproszczony wyłącza encje techniczne; można je później włączyć pojedynczo."
+                },
+                "data": {
+                    "host": "Adres IP/nazwa hosta Tydom lub mediacji (w trybie chmury użyj 'mediation.tydom.com')",
+                    "mac": "Adres MAC (12 znaków, bez separatorów)",
+                    "email": "Adres e-mail konta w chmurze Delta Dore",
+                    "password": "Hasło do konta w chmurze Delta Dore",
+                    "refresh_interval": "Częstotliwość odświeżania w minutach (domyślnie: 30)",
+                    "zones_away": "Aktywne strefy w trybie alarmu „poza domem” (rozdzielone przecinkami, np. 1,2,4)",
+                    "zones_home": "Aktywne strefy w trybie alarmu „w domu” (rozdzielone przecinkami, np. 1,2,4)",
+                    "zones_night": "Aktywne strefy w trybie alarmu „noc” (rozdzielone przecinkami, np. 1,2,4)",
+                    "pin": "Kod PIN alarmu (opcjonalny, wymagany do sterowania alarmem)",
+                    "entity_mode": "Tryb encji"
+                }
+            },
+            "reauth_confirm": {
+                "title": "Uwierzytelnij ponownie Delta Dore Tydom",
+                "description": "Dane logowania dla {name} wygasły lub są nieprawidłowe. Zaktualizuj je."
+            },
             "reconfigure": {
                 "title": "Skonfiguruj ponownie Delta Dore Tydom",
                 "description": "Zaktualizuj dane logowania dla {name}. W trybie chmury hasło do konta Delta Dore służy tylko do pobrania hasła bramki i nie jest zapisywane.",
@@ -12,8 +140,231 @@
                 }
             }
         },
+        "error": {
+            "already_configured": "Urządzenie jest już skonfigurowane",
+            "invalid_host": "Nazwa hosta lub adres IP są nieprawidłowe",
+            "invalid_macaddress": "Adres MAC jest nieprawidłowy",
+            "invalid_email": "Adres e-mail jest nieprawidłowy",
+            "invalid_password": "Hasło jest nieprawidłowe",
+            "invalid_refresh_interval": "Częstotliwość odświeżania jest nieprawidłowa",
+            "communication_error": "Nie udało się połączyć z bramką Tydom",
+            "authentication_error": "Błąd uwierzytelniania",
+            "local_pairing_failed": "Okno parowania lokalnego było niedostępne lub bramka nie zwróciła hasła. Naciśnij przycisk bramki i ponownie prześlij formularz.",
+            "invalid_zone_config": "Konfiguracja stref jest nieprawidłowa. Składnia: id_strefy_1,id_strefy_2... Przykład: 1,2,4",
+            "validation_error": "Błąd walidacji",
+            "value_out_of_range": "Wartość jest poza dozwolonym zakresem",
+            "value_invalid_step": "Wartość nie jest wielokrotnością dozwolonego kroku",
+            "value_invalid_enum": "Wartość nie należy do dozwolonych wartości",
+            "attribute_not_writable": "Atrybut nie pozwala na zapis"
+        },
         "abort": {
+            "discover_timeout": "Nie można wyszukać urządzeń",
+            "no_bridges": "Nie wykryto żadnego urządzenia",
+            "all_configured": "Wszystkie urządzenia są już skonfigurowane",
+            "unknown": "Wystąpił nieznany błąd",
+            "cannot_connect": "Nie można połączyć się z urządzeniem",
+            "already_configured": "Urządzenie jest już skonfigurowane",
+            "reauth_entry_not_found": "Nie znaleziono wpisu do ponownego uwierzytelnienia",
+            "reauth_successful": "Ponowne uwierzytelnienie zakończone pomyślnie",
             "reconfigure_successful": "Ponowna konfiguracja zakończona pomyślnie"
+        }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "title": "Opcje Delta Dore Tydom",
+                "description": "Wybierz opcję",
+                "menu_options": {
+                    "configure": "Konfiguruj (tryb encji, strefy, częstotliwość odświeżania, kod PIN alarmu)",
+                    "actions": "Akcje (przeładowanie urządzeń)"
+                }
+            },
+            "configure": {
+                "title": "Konfiguracja Delta Dore Tydom",
+                "description": "Zaktualizuj ustawienia integracji Tydom.",
+                "data_description": {
+                    "entity_mode": "Tryb uproszczony wyłącza encje techniczne, także te już istniejące. Automatyzacje, które ich używają, przestaną otrzymywać aktualizacje. Powrót do trybu pełnego przywraca tylko encje wyłączone przez ten tryb. Indywidualne zmiany są zachowywane przy przeładowaniu."
+                },
+                "data": {
+                    "pin": "Kod PIN alarmu (opcjonalny, wymagany do sterowania alarmem)",
+                    "entity_mode": "Tryb encji",
+                    "refresh_interval": "Częstotliwość odświeżania w minutach (domyślnie: 30)",
+                    "zones_away": "Aktywne strefy w trybie alarmu „poza domem” (rozdzielone przecinkami, np. 1,2,4)",
+                    "zones_home": "Aktywne strefy w trybie alarmu „w domu” (rozdzielone przecinkami, np. 1,2,4)",
+                    "zones_night": "Aktywne strefy w trybie alarmu „noc” (rozdzielone przecinkami, np. 1,2,4)"
+                }
+            },
+            "actions": {
+                "title": "Akcje Delta Dore Tydom",
+                "description": "Dostępne akcje dla integracji Tydom{status}\n\nStan huba: {hub_status}",
+                "data": {
+                    "reload_devices": "Przeładuj urządzenia",
+                    "reload_devices_button": "Przeładuj wszystkie urządzenia"
+                }
+            }
+        },
+        "error": {
+            "invalid_refresh_interval": "Częstotliwość odświeżania jest nieprawidłowa",
+            "invalid_zone_config": "Konfiguracja stref jest nieprawidłowa. Składnia: id_strefy_1,id_strefy_2... Przykład: 1,2,4",
+            "reload_error": "Błąd podczas przeładowywania urządzeń",
+            "hub_not_found": "Nie znaleziono huba Tydom"
+        }
+    },
+    "selector": {
+        "entity_mode": {
+            "options": {
+                "all": "Pełny (wszystkie encje)",
+                "simplified": "Uproszczony (najważniejsze encje)"
+            }
+        },
+        "config_mode": {
+            "options": {
+                "tydom_cloud_account": "Pobierz dane logowania Tydom za pomocą konta w chmurze Delta Dore",
+                "tydom_credentials": "Wprowadź dane logowania Tydom ręcznie",
+                "tydom_local_button_pairing": "Sparuj lokalnie za pomocą przycisku bramki"
+            }
+        }
+    },
+    "services": {
+        "get_schedule": {
+            "name": "Pobierz program TYDOM (tylko do odczytu)",
+            "description": "Eksperymentalna, przeznaczona tylko do odczytu kopia pełnego dokumentu programowania bramki, w tym współdzielonych procedur. Zwraca oryginalne dane bez przekształcania ich w plan tygodniowy konkretnego termostatu i bez wprowadzania zmian. Wymaga zmiennej odpowiedzi.",
+            "fields": {
+                "config_entry_id": {
+                    "name": "Wpis integracji TYDOM",
+                    "description": "Bramka, której dokument programowania ma zostać odczytany."
+                }
+            }
+        },
+        "set_mode_using_stored_pin": {
+            "name": "Ustaw tryb alarmu za pomocą zapisanego kodu PIN",
+            "description": "Uzbraja lub rozbraja alarm za pomocą kodu PIN zapisanego w ustawieniach integracji TYDOM tego alarmu. Osoby uprawnione do użycia tej akcji nie muszą go ponownie podawać. Żądanie kodu w panelu alarmu i zwykłe kontrole przy uzbrajaniu pozostają bez zmian.",
+            "fields": {
+                "mode": {
+                    "name": "Tryb alarmu",
+                    "description": "Używa stref skonfigurowanych dla trybu poza domem, w domu lub noc albo rozbraja alarm."
+                }
+            }
+        },
+        "acknowledge_events": {
+            "name": "Potwierdź zdarzenia usterek",
+            "description": "Potwierdza wszystkie zdarzenia usterek alarmu."
+        },
+        "force_arm": {
+            "name": "Wymuś uzbrojenie alarmu",
+            "description": "Jawnie wymusza tryb alarmu pomimo usterek, które spowodowały odmowę zwykłego uzbrojenia.",
+            "fields": {
+                "code": {
+                    "name": "Kod użytkownika TYXAL",
+                    "description": "Kod użytkownika uprawniony do uzbrojenia alarmu."
+                },
+                "mode": {
+                    "name": "Tryb uzbrojenia",
+                    "description": "Skonfigurowany w Home Assistant tryb alarmu, który ma zostać wymuszony."
+                }
+            }
+        },
+        "get_events": {
+            "name": "Pobierz zdarzenia alarmu",
+            "description": "Pobierz zdarzenia alarmu",
+            "fields": {
+                "event_type": {
+                    "name": "Typ zdarzenia",
+                    "description": "Typ zdarzenia alarmu"
+                }
+            }
+        },
+        "get_alarm_products": {
+            "name": "Pobierz produkty i strefy alarmu",
+            "description": "Pobiera produkty i strefy skonfigurowane w alarmie TYXAL."
+        },
+        "get_alarm_product_configuration": {
+            "name": "Pobierz konfigurację produktu alarmu",
+            "description": "Pobiera stan aktywności i przypisanie strefy produktu alarmu TYXAL, gdy CS8000 jest w trybie konserwacji.",
+            "fields": {
+                "code": {
+                    "name": "Kod instalatora TYXAL",
+                    "description": "Kod instalatora używany, gdy CS8000 jest w trybie konserwacji."
+                },
+                "product_id": {
+                    "name": "Identyfikator produktu",
+                    "description": "Identyfikator zwrócony przez akcję „Pobierz produkty i strefy alarmu”."
+                }
+            }
+        },
+        "enter_alarm_maintenance": {
+            "name": "Włącz tryb konserwacji alarmu",
+            "description": "Przełącza rozbrojoną centralę TYXAL CS8000 w tryb konserwacji przed odczytem lub zmianą jej konfiguracji.",
+            "fields": {
+                "code": {
+                    "name": "Kod instalatora TYXAL",
+                    "description": "Kod instalatora dla CS8000. Nie używaj zwykłego kodu użytkownika alarmu."
+                }
+            }
+        },
+        "exit_alarm_maintenance": {
+            "name": "Wyłącz tryb konserwacji alarmu",
+            "description": "Przywraca centralę TYXAL CS8000 z trybu konserwacji do zwykłego stanu rozbrojenia.",
+            "fields": {
+                "code": {
+                    "name": "Kod instalatora TYXAL",
+                    "description": "Kod instalatora dla CS8000."
+                }
+            }
+        },
+        "configure_alarm_product": {
+            "name": "Skonfiguruj produkt alarmu",
+            "description": "Włącza lub wyłącza produkt TYXAL i zmienia jego przypisanie do strefy.",
+            "fields": {
+                "code": {
+                    "name": "Kod instalatora TYXAL",
+                    "description": "Kod instalatora używany, gdy CS8000 jest w trybie konserwacji."
+                },
+                "product_id": {
+                    "name": "Identyfikator produktu",
+                    "description": "Identyfikator zwrócony przez akcję „Pobierz produkty i strefy alarmu”."
+                },
+                "active": {
+                    "name": "Aktywny",
+                    "description": "Określa, czy produkt ma być częścią systemu alarmowego."
+                },
+                "zone": {
+                    "name": "Strefa",
+                    "description": "Strefa, do której ma zostać przypisany produkt."
+                }
+            }
+        },
+        "rename_alarm_zone": {
+            "name": "Zmień nazwę strefy alarmu",
+            "description": "Zmienia własną nazwę jednej strefy alarmu TYXAL lub usuwa ją po podaniu pustej nazwy.",
+            "fields": {
+                "code": {
+                    "name": "Kod instalatora TYXAL",
+                    "description": "Kod instalatora używany, gdy CS8000 jest w trybie konserwacji."
+                },
+                "zone_id": {
+                    "name": "Identyfikator strefy",
+                    "description": "Identyfikator zwrócony przez akcję „Pobierz produkty i strefy alarmu”."
+                },
+                "name": {
+                    "name": "Nazwa strefy",
+                    "description": "Nowa własna nazwa strefy. Podaj pusty ciąg znaków, aby usunąć jej własną lub standardową etykietę."
+                }
+            }
+        },
+        "reload_devices": {
+            "name": "Przeładuj urządzenia",
+            "description": "Przeładowuje wszystkie urządzenia i encje tak jak przy pierwszym uruchomieniu. Ta akcja usuwa wszystkie istniejące encje i tworzy je od nowa."
+        },
+        "activate_group_scenario": {
+            "name": "Aktywuj scenariusz w grupie",
+            "description": "Aktywuje scenariusz w grupie Tydom",
+            "fields": {
+                "scenario_id": {
+                    "name": "Identyfikator scenariusza",
+                    "description": "Identyfikator scenariusza do aktywacji"
+                }
+            }
         }
     },
     "entity": {
