@@ -1541,6 +1541,12 @@ class TydomLevelCommandCover(TydomDevice):
         """Pulse the receiver without deriving direction from cover state."""
         await self._send_level_command(self._command_for("TOGGLE"))
 
+    async def set_level(self, level: int) -> None:
+        """Set the cover to the given level."""
+        await self._tydom_client.put_devices_data(
+            self._id, self._endpoint, "level", str(level)
+        )
+
 
 class TydomGate(TydomLevelCommandCover):
     """represents a gate."""
@@ -1548,12 +1554,6 @@ class TydomGate(TydomLevelCommandCover):
 
 class TydomGarage(TydomLevelCommandCover):
     """represents a garage door."""
-
-    async def set_level(self, level: int) -> None:
-        """Set garage door to the given level."""
-        await self._tydom_client.put_devices_data(
-            self._id, self._endpoint, "level", str(level)
-        )
 
 
 class TydomLight(TydomDevice):
