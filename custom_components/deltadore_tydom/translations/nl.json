@@ -141,6 +141,8 @@
             }
         },
         "error": {
+            "unknown": "Er is een onbekende fout opgetreden",
+            "cannot_connect": "Kan geen verbinding maken met het apparaat",
             "already_configured": "Apparaat is al geconfigureerd",
             "invalid_host": "Hostnaam of IP-adres is ongeldig",
             "invalid_macaddress": "MAC-adres is ongeldig",
@@ -204,10 +206,14 @@
             }
         },
         "error": {
+            "unknown": "Er is een onbekende fout opgetreden",
             "invalid_refresh_interval": "Verversingsinterval is ongeldig",
             "invalid_zone_config": "Zoneconfiguratie is ongeldig. Syntaxis: zone_id_1,zone_id_2... Voorbeeld: 1,2,4",
             "reload_error": "Fout bij het herladen van apparaten",
             "hub_not_found": "Tydom-hub niet gevonden"
+        },
+        "abort": {
+            "config_entry_not_found": "Configuratie-item niet gevonden"
         }
     },
     "selector": {

@@ -141,6 +141,8 @@
             }
         },
         "error": {
+            "unknown": "Wystąpił nieznany błąd",
+            "cannot_connect": "Nie można połączyć się z urządzeniem",
             "already_configured": "Urządzenie jest już skonfigurowane",
             "invalid_host": "Nazwa hosta lub adres IP są nieprawidłowe",
             "invalid_macaddress": "Adres MAC jest nieprawidłowy",
@@ -204,10 +206,14 @@
             }
         },
         "error": {
+            "unknown": "Wystąpił nieznany błąd",
             "invalid_refresh_interval": "Częstotliwość odświeżania jest nieprawidłowa",
             "invalid_zone_config": "Konfiguracja stref jest nieprawidłowa. Składnia: id_strefy_1,id_strefy_2... Przykład: 1,2,4",
             "reload_error": "Błąd podczas przeładowywania urządzeń",
             "hub_not_found": "Nie znaleziono huba Tydom"
+        },
+        "abort": {
+            "config_entry_not_found": "Nie znaleziono wpisu konfiguracji"
         }
     },
     "selector": {

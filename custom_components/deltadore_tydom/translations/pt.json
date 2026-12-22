@@ -141,6 +141,8 @@
             }
         },
         "error": {
+            "unknown": "Ocorreu um erro desconhecido",
+            "cannot_connect": "Não foi possível ligar ao dispositivo",
             "already_configured": "O dispositivo já está configurado",
             "invalid_host": "O nome do host ou o IP é inválido",
             "invalid_macaddress": "O endereço MAC é inválido",
@@ -204,10 +206,14 @@
             }
         },
         "error": {
+            "unknown": "Ocorreu um erro desconhecido",
             "invalid_refresh_interval": "O intervalo de atualização é inválido",
             "invalid_zone_config": "A configuração das zonas é inválida. Sintaxe: id_zona_1,id_zona_2... Exemplo: 1,2,4",
             "reload_error": "Erro ao recarregar os dispositivos",
             "hub_not_found": "Hub Tydom não encontrado"
+        },
+        "abort": {
+            "config_entry_not_found": "Entrada de configuração não encontrada"
         }
     },
     "selector": {
