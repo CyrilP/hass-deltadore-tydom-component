@@ -43,6 +43,7 @@ CONSTANTS = {
 
 FLOW_METHODS = (
     "async_step_user_cloud",
+    "async_step_discovery_confirm_manual",
     "async_step_discovery_confirm_cloud",
     "async_step_reauth_confirm",
     "async_step_reconfigure",
@@ -294,6 +295,37 @@ class ConfigFlowTests(IsolatedAsyncioTestCase):
                 self.get_credentials.assert_not_awaited()
                 self.assertIn("password", self.recorder.defaults)
                 self.assertIsNone(self.recorder.defaults["password"])
+
+    async def test_discovery_forms_show_their_errors(self) -> None:
+        """Discovered gateways report why the form is shown again."""
+        valid = {
+            "host": "192.0.2.1",
+            "mac": "001A25000000",
+            "email": "user@example.com",
+            "password": ACCOUNT_PASSWORD,
+            "tydom_password": GATEWAY_PASSWORD,
+            "refresh_interval": 30,
+        }
+        for step, password in (
+            ("discovery_confirm_manual", "tydom_password"),
+            ("discovery_confirm_cloud", "password"),
+        ):
+            for field, value, error in (
+                ("mac", "invalid", "invalid_macaddress"),
+                (password, "ab", "invalid_password"),
+            ):
+                with self.subTest(step=step, field=field):
+                    result = await getattr(self._flow(), f"async_step_{step}")(
+                        {**valid, field: value}
+                    )
+                    self.assertEqual(result["errors"], {field: error})
+            with self.subTest(step=step, field="base"):
+                self.hub_instance.test_credentials.side_effect = self.ns[
+                    "TydomClientApiClientAuthenticationError"
+                ]
+                result = await getattr(self._flow(), f"async_step_{step}")(dict(valid))
+                self.assertEqual(result["errors"], {"base": "authentication_error"})
+                self.hub_instance.test_credentials.side_effect = None
 
     async def test_credential_forms_open_without_password(self) -> None:
         """Re-authentication and reconfigure forms open and stay blank."""
