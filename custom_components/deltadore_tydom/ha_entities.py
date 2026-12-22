@@ -3105,6 +3105,22 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         heat_setpoint_meta = (metadata or {}).get("heatSetpoint")
         override_setpoint_meta = (metadata or {}).get("overrideSetpoint")
         override_time_meta = (metadata or {}).get("overrideRemainingTime")
+        # A TYPASS ATL boiler can report the same override registers as an
+        # RF7110.  On the captured TYPASS profile, anticipation is writable
+        # and both heat limits are read-only. Keep its established local-mode
+        # behaviour instead of treating its SCHED state as the RF7110 Auto.
+        anticipation_meta = (metadata or {}).get("anticipation")
+        min_heat_meta = (metadata or {}).get("minHeatSetpoint")
+        max_heat_meta = (metadata or {}).get("maxHeatSetpoint")
+        typass_local_mode_profile = (
+            self._device.device_type == "boiler"
+            and isinstance(anticipation_meta, dict)
+            and "w" in anticipation_meta.get("permission", "")
+            and all(
+                isinstance(item, dict) and item.get("permission") == "r"
+                for item in (min_heat_meta, max_heat_meta)
+            )
+        )
         self._uses_scheduled_local_mode = (
             self._uses_local_mode
             and not self._is_area_controlled
@@ -3116,7 +3132,8 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
             and (
                 "overrideThermicLevel" not in (metadata or {})
                 or (
-                    "OVERRIDE" in use_mode_values
+                    not typass_local_mode_profile
+                    and "OVERRIDE" in use_mode_values
                     and isinstance(override_setpoint_meta, dict)
                     and "w" in override_setpoint_meta.get("permission", "")
                     and isinstance(override_time_meta, dict)

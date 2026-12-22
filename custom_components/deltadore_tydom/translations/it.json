@@ -1,6 +1,134 @@
 {
     "config": {
         "step": {
+            "user": {
+                "title": "Configurazione di Delta Dore Tydom",
+                "description": "Scegli la modalità di configurazione. La modalità cloud recupera automaticamente le credenziali Tydom dal tuo account Delta Dore. La modalità manuale richiede di inserire direttamente la password Tydom. L'abbinamento locale tramite pulsante recupera la password locale solo dopo una pressione esplicita del pulsante del gateway.",
+                "data": {
+                    "config_mode": "Modalità di configurazione"
+                }
+            },
+            "user_manual": {
+                "title": "Configurazione di Delta Dore Tydom",
+                "description": "Configura il gateway Tydom con credenziali inserite manualmente.",
+                "data_description": {
+                    "entity_mode": "La modalità completa mantiene le impostazioni predefinite abituali. La modalità semplificata disabilita le entità tecniche; potrai abilitarle singolarmente in seguito."
+                },
+                "data": {
+                    "host": "IP/nome host di Tydom o della mediazione",
+                    "mac": "Indirizzo MAC (12 caratteri, senza separatori)",
+                    "password": "Password Tydom",
+                    "tydom_password": "Password Tydom",
+                    "refresh_interval": "Intervallo di aggiornamento in minuti (predefinito: 30)",
+                    "zones_away": "Zone attive nella modalità di allarme fuori casa (separate da virgole, ad es. 1,2,4)",
+                    "zones_home": "Zone attive nella modalità di allarme in casa (separate da virgole, ad es. 1,2,4)",
+                    "zones_night": "Zone attive nella modalità di allarme notte (separate da virgole, ad es. 1,2,4)",
+                    "pin": "PIN dell'allarme (facoltativo, necessario per controllare l'allarme)",
+                    "entity_mode": "Modalità delle entità"
+                }
+            },
+            "user_local_pair": {
+                "title": "Abbina Delta Dore Tydom in locale",
+                "description": "Usa questa opzione solo per un gateway locale di cui non conosci la password. Compila prima tutti i campi. Come ultimo passaggio, premi il pulsante fisico del gateway e seleziona subito Invia; non modificare il modulo tra la pressione del pulsante e l'invio. La finestra di abbinamento temporanea viene usata una sola volta per recuperare la password locale; la password non viene mai mostrata né registrata.",
+                "data_description": {
+                    "entity_mode": "La modalità completa mantiene le impostazioni predefinite abituali. La modalità semplificata disabilita le entità tecniche; potrai abilitarle singolarmente in seguito."
+                },
+                "data": {
+                    "host": "IP/nome host del gateway Tydom locale",
+                    "mac": "Indirizzo MAC (12 caratteri, senza separatori)",
+                    "refresh_interval": "Intervallo di aggiornamento in minuti (predefinito: 30)",
+                    "zones_away": "Zone attive nella modalità di allarme fuori casa (separate da virgole, ad es. 1,2,4)",
+                    "zones_home": "Zone attive nella modalità di allarme in casa (separate da virgole, ad es. 1,2,4)",
+                    "zones_night": "Zone attive nella modalità di allarme notte (separate da virgole, ad es. 1,2,4)",
+                    "pin": "PIN dell'allarme (facoltativo, necessario per controllare l'allarme)",
+                    "entity_mode": "Modalità delle entità"
+                }
+            },
+            "user_cloud": {
+                "title": "Configurazione di Delta Dore Tydom",
+                "description": "Configura il gateway Tydom con il tuo account cloud Delta Dore. La password Tydom verrà recuperata automaticamente.",
+                "data_description": {
+                    "entity_mode": "La modalità completa mantiene le impostazioni predefinite abituali. La modalità semplificata disabilita le entità tecniche; potrai abilitarle singolarmente in seguito."
+                },
+                "data": {
+                    "host": "IP/nome host di Tydom o della mediazione (usa 'mediation.tydom.com' per la modalità cloud)",
+                    "mac": "Indirizzo MAC (12 caratteri, senza separatori)",
+                    "email": "Email dell'account cloud Delta Dore",
+                    "password": "Password dell'account cloud Delta Dore",
+                    "tydom_password": "Password Tydom (recuperata automaticamente)",
+                    "refresh_interval": "Intervallo di aggiornamento in minuti (predefinito: 30)",
+                    "zones_away": "Zone attive nella modalità di allarme fuori casa (separate da virgole, ad es. 1,2,4)",
+                    "zones_home": "Zone attive nella modalità di allarme in casa (separate da virgole, ad es. 1,2,4)",
+                    "zones_night": "Zone attive nella modalità di allarme notte (separate da virgole, ad es. 1,2,4)",
+                    "pin": "PIN dell'allarme (facoltativo, necessario per controllare l'allarme)",
+                    "entity_mode": "Modalità delle entità"
+                }
+            },
+            "discovery_confirm": {
+                "title": "Configurazione di Delta Dore Tydom",
+                "description": "È stato rilevato un gateway Tydom ({name}). Scegli la modalità di configurazione. L'abbinamento locale tramite pulsante recupera la password locale solo dopo una pressione esplicita del pulsante del gateway.",
+                "data": {
+                    "config_mode": "Modalità di configurazione"
+                }
+            },
+            "discovery_confirm_manual": {
+                "title": "Configurazione di Delta Dore Tydom",
+                "description": "È stato rilevato un gateway Tydom ({name}). Configuralo con credenziali inserite manualmente.",
+                "data_description": {
+                    "entity_mode": "La modalità completa mantiene le impostazioni predefinite abituali. La modalità semplificata disabilita le entità tecniche; potrai abilitarle singolarmente in seguito."
+                },
+                "data": {
+                    "host": "IP/nome host di Tydom o della mediazione",
+                    "mac": "Indirizzo MAC (12 caratteri, senza separatori)",
+                    "tydom_password": "Password Tydom",
+                    "refresh_interval": "Intervallo di aggiornamento in minuti (predefinito: 30)",
+                    "zones_away": "Zone attive nella modalità di allarme fuori casa (separate da virgole, ad es. 1,2,4)",
+                    "zones_home": "Zone attive nella modalità di allarme in casa (separate da virgole, ad es. 1,2,4)",
+                    "zones_night": "Zone attive nella modalità di allarme notte (separate da virgole, ad es. 1,2,4)",
+                    "pin": "PIN dell'allarme (facoltativo, necessario per controllare l'allarme)",
+                    "entity_mode": "Modalità delle entità"
+                }
+            },
+            "discovery_confirm_local_pair": {
+                "title": "Abbina in locale il Delta Dore Tydom rilevato",
+                "description": "È stato rilevato un gateway Tydom ({name}). Usa questa opzione solo se la password locale non è nota. Compila prima tutti i campi. Come ultimo passaggio, premi il pulsante fisico del gateway e seleziona subito Invia; non modificare il modulo tra la pressione del pulsante e l'invio. La finestra di abbinamento temporanea viene usata una sola volta per recuperare la password locale; la password non viene mai mostrata né registrata.",
+                "data_description": {
+                    "entity_mode": "La modalità completa mantiene le impostazioni predefinite abituali. La modalità semplificata disabilita le entità tecniche; potrai abilitarle singolarmente in seguito."
+                },
+                "data": {
+                    "host": "IP/nome host del gateway Tydom locale",
+                    "mac": "Indirizzo MAC (12 caratteri, senza separatori)",
+                    "refresh_interval": "Intervallo di aggiornamento in minuti (predefinito: 30)",
+                    "zones_away": "Zone attive nella modalità di allarme fuori casa (separate da virgole, ad es. 1,2,4)",
+                    "zones_home": "Zone attive nella modalità di allarme in casa (separate da virgole, ad es. 1,2,4)",
+                    "zones_night": "Zone attive nella modalità di allarme notte (separate da virgole, ad es. 1,2,4)",
+                    "pin": "PIN dell'allarme (facoltativo, necessario per controllare l'allarme)",
+                    "entity_mode": "Modalità delle entità"
+                }
+            },
+            "discovery_confirm_cloud": {
+                "title": "Configurazione di Delta Dore Tydom",
+                "description": "È stato rilevato un gateway Tydom ({name}). Configuralo con il tuo account cloud Delta Dore. La password Tydom verrà recuperata automaticamente.",
+                "data_description": {
+                    "entity_mode": "La modalità completa mantiene le impostazioni predefinite abituali. La modalità semplificata disabilita le entità tecniche; potrai abilitarle singolarmente in seguito."
+                },
+                "data": {
+                    "host": "IP/nome host di Tydom o della mediazione (usa 'mediation.tydom.com' per la modalità cloud)",
+                    "mac": "Indirizzo MAC (12 caratteri, senza separatori)",
+                    "email": "Email dell'account cloud Delta Dore",
+                    "password": "Password dell'account cloud Delta Dore",
+                    "refresh_interval": "Intervallo di aggiornamento in minuti (predefinito: 30)",
+                    "zones_away": "Zone attive nella modalità di allarme fuori casa (separate da virgole, ad es. 1,2,4)",
+                    "zones_home": "Zone attive nella modalità di allarme in casa (separate da virgole, ad es. 1,2,4)",
+                    "zones_night": "Zone attive nella modalità di allarme notte (separate da virgole, ad es. 1,2,4)",
+                    "pin": "PIN dell'allarme (facoltativo, necessario per controllare l'allarme)",
+                    "entity_mode": "Modalità delle entità"
+                }
+            },
+            "reauth_confirm": {
+                "title": "Autentica di nuovo Delta Dore Tydom",
+                "description": "Le credenziali di {name} sono scadute o non valide. Aggiornale."
+            },
             "reconfigure": {
                 "title": "Riconfigura Delta Dore Tydom",
                 "description": "Aggiorna le credenziali di {name}. In modalità cloud, la password dell'account Delta Dore serve solo a recuperare la password del gateway e non viene salvata.",
@@ -14,18 +142,235 @@
         },
         "error": {
             "unknown": "Si è verificato un errore sconosciuto",
-            "cannot_connect": "Impossibile connettersi al dispositivo"
+            "cannot_connect": "Impossibile connettersi al dispositivo",
+            "already_configured": "Il dispositivo è già configurato",
+            "invalid_host": "Il nome host o l'IP non è valido",
+            "invalid_macaddress": "L'indirizzo MAC non è valido",
+            "invalid_email": "L'email non è valida",
+            "invalid_password": "La password non è valida",
+            "invalid_refresh_interval": "L'intervallo di aggiornamento non è valido",
+            "communication_error": "Impossibile connettersi al gateway Tydom",
+            "authentication_error": "Errore di autenticazione",
+            "local_pairing_failed": "La finestra di abbinamento locale non era disponibile o il gateway non ha restituito una password. Premi il pulsante del gateway e invia di nuovo il modulo.",
+            "invalid_zone_config": "La configurazione delle zone non è valida. Sintassi: id_zona_1,id_zona_2... Esempio: 1,2,4",
+            "validation_error": "Errore di convalida",
+            "value_out_of_range": "Il valore è fuori dall'intervallo consentito",
+            "value_invalid_step": "Il valore non è un multiplo del passo consentito",
+            "value_invalid_enum": "Il valore non è tra quelli consentiti",
+            "attribute_not_writable": "L'attributo non è scrivibile"
         },
         "abort": {
+            "discover_timeout": "Impossibile cercare i dispositivi",
+            "no_bridges": "Nessun dispositivo rilevato",
+            "all_configured": "Tutti i dispositivi sono già configurati",
+            "unknown": "Si è verificato un errore sconosciuto",
+            "cannot_connect": "Impossibile connettersi al dispositivo",
+            "already_configured": "Il dispositivo è già configurato",
+            "reauth_entry_not_found": "Voce da autenticare di nuovo non trovata",
+            "reauth_successful": "Nuova autenticazione riuscita",
             "reconfigure_successful": "Riconfigurazione completata"
         }
     },
     "options": {
+        "step": {
+            "init": {
+                "title": "Opzioni di Delta Dore Tydom",
+                "description": "Scegli un'opzione",
+                "menu_options": {
+                    "configure": "Configura (modalità delle entità, zone, intervallo di aggiornamento, PIN dell'allarme)",
+                    "actions": "Azioni (ricarica dei dispositivi)"
+                }
+            },
+            "configure": {
+                "title": "Configurazione di Delta Dore Tydom",
+                "description": "Aggiorna le impostazioni dell'integrazione Tydom.",
+                "data_description": {
+                    "entity_mode": "La modalità semplificata disabilita le entità tecniche, comprese quelle già presenti. Le automazioni che le usano non riceveranno più aggiornamenti. Tornando alla modalità completa vengono ripristinate solo le entità disabilitate da questa modalità. Le modifiche individuali vengono mantenute al ricaricamento."
+                },
+                "data": {
+                    "pin": "PIN dell'allarme (facoltativo, necessario per controllare l'allarme)",
+                    "entity_mode": "Modalità delle entità",
+                    "refresh_interval": "Intervallo di aggiornamento in minuti (predefinito: 30)",
+                    "zones_away": "Zone attive nella modalità di allarme fuori casa (separate da virgole, ad es. 1,2,4)",
+                    "zones_home": "Zone attive nella modalità di allarme in casa (separate da virgole, ad es. 1,2,4)",
+                    "zones_night": "Zone attive nella modalità di allarme notte (separate da virgole, ad es. 1,2,4)"
+                }
+            },
+            "actions": {
+                "title": "Azioni di Delta Dore Tydom",
+                "description": "Azioni disponibili per l'integrazione Tydom{status}\n\nStato dell'hub: {hub_status}",
+                "data": {
+                    "reload_devices": "Ricarica i dispositivi",
+                    "reload_devices_button": "Ricarica tutti i dispositivi"
+                }
+            }
+        },
         "error": {
-            "unknown": "Si è verificato un errore sconosciuto"
+            "unknown": "Si è verificato un errore sconosciuto",
+            "invalid_refresh_interval": "L'intervallo di aggiornamento non è valido",
+            "invalid_zone_config": "La configurazione delle zone non è valida. Sintassi: id_zona_1,id_zona_2... Esempio: 1,2,4",
+            "reload_error": "Errore durante il ricaricamento dei dispositivi",
+            "hub_not_found": "Hub Tydom non trovato"
         },
         "abort": {
             "config_entry_not_found": "Voce di configurazione non trovata"
+        }
+    },
+    "selector": {
+        "entity_mode": {
+            "options": {
+                "all": "Completa (tutte le entità)",
+                "simplified": "Semplificata (entità essenziali)"
+            }
+        },
+        "config_mode": {
+            "options": {
+                "tydom_cloud_account": "Recupera le credenziali Tydom con l'account cloud Delta Dore",
+                "tydom_credentials": "Inserisci manualmente le credenziali Tydom",
+                "tydom_local_button_pairing": "Abbina in locale con il pulsante del gateway"
+            }
+        }
+    },
+    "services": {
+        "get_schedule": {
+            "name": "Ottieni la programmazione TYDOM (sola lettura)",
+            "description": "Copia sperimentale in sola lettura del documento di programmazione completo del gateway, comprese le routine condivise. Restituisce i dati originali senza convertirli in un piano settimanale specifico del termostato e senza modificare nulla. Richiede una variabile di risposta.",
+            "fields": {
+                "config_entry_id": {
+                    "name": "Voce dell'integrazione TYDOM",
+                    "description": "Gateway di cui leggere il documento di programmazione."
+                }
+            }
+        },
+        "set_mode_using_stored_pin": {
+            "name": "Imposta la modalità di allarme con il PIN salvato",
+            "description": "Inserisce o disinserisce l'allarme con il PIN salvato nelle impostazioni dell'integrazione TYDOM di questo allarme. Chi è autorizzato a usare questa azione non deve inserirlo di nuovo. La richiesta del codice nel pannello di allarme e i normali controlli di inserimento restano invariati.",
+            "fields": {
+                "mode": {
+                    "name": "Modalità di allarme",
+                    "description": "Usa le zone configurate per Fuori casa, In casa o Notte, oppure disinserisce l'allarme."
+                }
+            }
+        },
+        "acknowledge_events": {
+            "name": "Conferma gli eventi di guasto",
+            "description": "Conferma tutti gli eventi di guasto dell'allarme."
+        },
+        "force_arm": {
+            "name": "Forza l'inserimento dell'allarme",
+            "description": "Forza esplicitamente una modalità di allarme nonostante i guasti che hanno causato il rifiuto dell'inserimento normale.",
+            "fields": {
+                "code": {
+                    "name": "Codice utente TYXAL",
+                    "description": "Codice utente autorizzato a inserire l'allarme."
+                },
+                "mode": {
+                    "name": "Modalità di inserimento",
+                    "description": "Modalità di allarme configurata in Home Assistant da forzare."
+                }
+            }
+        },
+        "get_events": {
+            "name": "Ottieni gli eventi dell'allarme",
+            "description": "Ottieni gli eventi dell'allarme",
+            "fields": {
+                "event_type": {
+                    "name": "Tipo di evento",
+                    "description": "Tipo di evento di allarme"
+                }
+            }
+        },
+        "get_alarm_products": {
+            "name": "Ottieni i prodotti e le zone dell'allarme",
+            "description": "Recupera i prodotti e le zone configurati in un allarme TYXAL."
+        },
+        "get_alarm_product_configuration": {
+            "name": "Ottieni la configurazione di un prodotto dell'allarme",
+            "description": "Recupera lo stato di attivazione e la zona assegnata di un prodotto di allarme TYXAL mentre la CS8000 è in modalità manutenzione.",
+            "fields": {
+                "code": {
+                    "name": "Codice installatore TYXAL",
+                    "description": "Codice installatore usato mentre la CS8000 è in modalità manutenzione."
+                },
+                "product_id": {
+                    "name": "ID del prodotto",
+                    "description": "Identificatore restituito da «Ottieni i prodotti e le zone dell'allarme»."
+                }
+            }
+        },
+        "enter_alarm_maintenance": {
+            "name": "Attiva la modalità manutenzione dell'allarme",
+            "description": "Mette una TYXAL CS8000 disinserita in modalità manutenzione prima di leggerne o modificarne la configurazione.",
+            "fields": {
+                "code": {
+                    "name": "Codice installatore TYXAL",
+                    "description": "Codice installatore della CS8000. Non usare un normale codice utente dell'allarme."
+                }
+            }
+        },
+        "exit_alarm_maintenance": {
+            "name": "Esci dalla modalità manutenzione dell'allarme",
+            "description": "Riporta una TYXAL CS8000 dalla modalità manutenzione al normale stato disinserito.",
+            "fields": {
+                "code": {
+                    "name": "Codice installatore TYXAL",
+                    "description": "Codice installatore della CS8000."
+                }
+            }
+        },
+        "configure_alarm_product": {
+            "name": "Configura un prodotto dell'allarme",
+            "description": "Attiva o disattiva un prodotto TYXAL e ne modifica la zona assegnata.",
+            "fields": {
+                "code": {
+                    "name": "Codice installatore TYXAL",
+                    "description": "Codice installatore usato mentre la CS8000 è in modalità manutenzione."
+                },
+                "product_id": {
+                    "name": "ID del prodotto",
+                    "description": "Identificatore restituito da «Ottieni i prodotti e le zone dell'allarme»."
+                },
+                "active": {
+                    "name": "Attivo",
+                    "description": "Indica se il prodotto deve far parte del sistema di allarme."
+                },
+                "zone": {
+                    "name": "Zona",
+                    "description": "Zona a cui assegnare il prodotto."
+                }
+            }
+        },
+        "rename_alarm_zone": {
+            "name": "Rinomina una zona di allarme",
+            "description": "Modifica il nome personalizzato di una zona di allarme TYXAL, oppure lo cancella se viene indicato un nome vuoto.",
+            "fields": {
+                "code": {
+                    "name": "Codice installatore TYXAL",
+                    "description": "Codice installatore usato mentre la CS8000 è in modalità manutenzione."
+                },
+                "zone_id": {
+                    "name": "ID della zona",
+                    "description": "Identificatore restituito da «Ottieni i prodotti e le zone dell'allarme»."
+                },
+                "name": {
+                    "name": "Nome della zona",
+                    "description": "Nuovo nome personalizzato della zona. Indica una stringa vuota per cancellare l'etichetta personalizzata o standard."
+                }
+            }
+        },
+        "reload_devices": {
+            "name": "Ricarica i dispositivi",
+            "description": "Ricarica tutti i dispositivi e le entità come al primo avvio. Questa azione rimuove tutte le entità esistenti e le ricrea da zero."
+        },
+        "activate_group_scenario": {
+            "name": "Attiva uno scenario su un gruppo",
+            "description": "Attiva uno scenario su un gruppo Tydom",
+            "fields": {
+                "scenario_id": {
+                    "name": "ID dello scenario",
+                    "description": "L'ID dello scenario da attivare"
+                }
+            }
         }
     },
     "entity": {
@@ -35,6 +380,33 @@
             }
         },
         "sensor": {
+            "bddstatus": {
+                "name": "Stato del database"
+            },
+            "javaversion": {
+                "name": "Versione di Java"
+            },
+            "libwebsocketsversion": {
+                "name": "Versione di libwebsockets"
+            },
+            "lwipversion": {
+                "name": "Versione di lwIP"
+            },
+            "mbedtlsversion": {
+                "name": "Versione di Mbed TLS"
+            },
+            "siteid": {
+                "name": "Identificativo del sito"
+            },
+            "urlmediation": {
+                "name": "URL del server di mediazione"
+            },
+            "zigbeereference": {
+                "name": "Riferimento del modulo Zigbee"
+            },
+            "zigbeeversionsw": {
+                "name": "Versione software Zigbee"
+            },
             "absence": {
                 "name": "Modalità assenza"
             },
@@ -1668,6 +2040,21 @@
             }
         },
         "binary_sensor": {
+            "apimode": {
+                "name": "Modalità API"
+            },
+            "bddempty": {
+                "name": "Database vuoto"
+            },
+            "passwordempty": {
+                "name": "Password vuota"
+            },
+            "pltregistered": {
+                "name": "Piattaforma registrata"
+            },
+            "updateavailable": {
+                "name": "Aggiornamento disponibile"
+            },
             "absence": {
                 "name": "Modalità assenza"
             },
