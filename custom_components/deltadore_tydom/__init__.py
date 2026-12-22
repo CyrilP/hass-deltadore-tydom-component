@@ -631,6 +631,7 @@ async def update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
         entry.data[CONF_ZONES_HOME],
         entry.data[CONF_ZONES_AWAY],
         entry.data[CONF_ZONES_NIGHT],
+        str(entry.data.get(CONF_PIN) or ""),
     )
     tydom_hub.entity_profile.async_set_mode(
         entry.data.get(CONF_ENTITY_MODE, ENTITY_MODE_ALL)
