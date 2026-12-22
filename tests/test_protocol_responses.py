@@ -420,9 +420,7 @@ class ProtocolResponseTests(IsolatedAsyncioTestCase):
         client._zone_night = "1,3"
         client._zone_away = "1,2,3"
         client.put_alarm_cdata = AsyncMock()
-        alarm = TydomAlarm(
-            client, "10_20", "20", "Alarm", "alarm", "10", {}, data
-        )
+        alarm = TydomAlarm(client, "10_20", "20", "Alarm", "alarm", "10", {}, data)
         return alarm, client
 
     async def test_alarm_profile_reduction_disables_only_surplus_zones(self) -> None:
@@ -491,9 +489,7 @@ class ProtocolResponseTests(IsolatedAsyncioTestCase):
 
     async def test_alarm_profile_uses_updated_integration_configuration(self) -> None:
         """Profile calculations must use current integration option values."""
-        alarm, client = self._profile_alarm(
-            {"zone1State": "ON", "zone2State": "OFF"}
-        )
+        alarm, client = self._profile_alarm({"zone1State": "ON", "zone2State": "OFF"})
         client._zone_home = "2"
 
         await alarm.alarm_arm_home("123456")
@@ -556,9 +552,7 @@ class ProtocolResponseTests(IsolatedAsyncioTestCase):
 
         await alarm.alarm_disarm("unused-code")
 
-        client.put_devices_data.assert_awaited_once_with(
-            "20", "10", "alarmCmd", "OFF"
-        )
+        client.put_devices_data.assert_awaited_once_with("20", "10", "alarmCmd", "OFF")
         client.put_alarm_cdata.assert_not_awaited()
 
     async def test_legacy_global_arm_uses_regular_data(self) -> None:
@@ -567,9 +561,7 @@ class ProtocolResponseTests(IsolatedAsyncioTestCase):
 
         await alarm.alarm_arm_away("unused-code")
 
-        client.put_devices_data.assert_awaited_once_with(
-            "20", "10", "alarmCmd", "ON"
-        )
+        client.put_devices_data.assert_awaited_once_with("20", "10", "alarmCmd", "ON")
         client.put_alarm_cdata.assert_not_awaited()
 
     async def test_legacy_partial_arm_retains_cdata_part_command(self) -> None:
@@ -738,7 +730,9 @@ class ProtocolResponseTests(IsolatedAsyncioTestCase):
         )
         callback.assert_called_once_with()
 
-    async def test_open_issues_return_the_products_reported_by_the_central(self) -> None:
+    async def test_open_issues_return_the_products_reported_by_the_central(
+        self,
+    ) -> None:
         """OPEN_ISSUES must retain only dashboard-safe product metadata."""
         client = MagicMock()
         client.get_historic_cdata = AsyncMock(
@@ -830,7 +824,12 @@ class ProtocolResponseTests(IsolatedAsyncioTestCase):
                 },
                 {
                     "values": {
-                        "product": {"id": 2, "nameStd": "ENTRY", "number": 1, "zone": 7},
+                        "product": {
+                            "id": 2,
+                            "nameStd": "ENTRY",
+                            "number": 1,
+                            "zone": 7,
+                        },
                         "defects": ["BATTERY"],
                     }
                 },
@@ -1700,6 +1699,105 @@ class ProtocolResponseTests(IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(devices, [])
+
+    async def test_legacy_history_polling_excludes_modern_meters(self) -> None:
+        """Poll legacy history only when no modern energy command is present."""
+        history = {
+            "name": "energyHisto",
+            "parameters": [{"name": "dest", "enum_values": ["ELEC_TOTAL"]}],
+        }
+        modern = {
+            "name": "energyIndex",
+            "parameters": [{"name": "dest", "enum_values": ["ELEC_TOTAL"]}],
+        }
+        for commands, expected in (([history], True), ([history, modern], False)):
+            with self.subTest(commands=commands):
+                client = MagicMock()
+                handler = MessageHandler(client, b"")
+                await handler.parse_cmeta_data(
+                    [{"id": 10, "endpoints": [{"id": 20, "cmetadata": commands}]}], None
+                )
+                urls = [
+                    item.args[0]
+                    for item in client.add_poll_device_url_5m.call_args_list
+                ]
+                self.assertEqual(
+                    any("name=energyHisto" in url for url in urls), expected
+                )
+                if modern in commands:
+                    self.assertTrue(any("name=energyIndex" in url for url in urls))
+
+    async def test_legacy_cdata_is_decoded_only_for_legacy_history(self) -> None:
+        """Legacy history counters work; modern history and sample lists stay ignored."""
+        handler_module.device_name["20_10"] = "TYWATT"
+        handler_module.device_type["20_10"] = "conso"
+        element = {
+            "name": "energyHisto",
+            "status": "OK",
+            "parameters": {"dest": "ELEC_TOTAL"},
+            "values": {"counter": 1234},
+        }
+        message = [
+            {"id": 10, "endpoints": [{"id": 20, "error": 0, "cdata": [element]}]}
+        ]
+        handler = MessageHandler(MagicMock(), b"")
+        handler_module.device_command_metadata["20_10"] = {"energyHisto": {}}
+        devices = await handler.parse_devices_cdata(message)
+        self.assertEqual(devices[0].energyHisto_ELEC_TOTAL, 1234)
+        handler_module.device_command_metadata["20_10"]["energyIndex"] = {}
+        self.assertEqual(await handler.parse_devices_cdata(message), [])
+        element["values"] = {"samples": [1, 2]}
+        handler_module.device_command_metadata["20_10"] = {"energyHisto": {}}
+        self.assertEqual(await handler.parse_devices_cdata(message), [])
+
+    def test_legacy_values_keep_their_shapes_and_reject_invalid_values(self) -> None:
+        """Legacy counters and numeric periods preserve their original attributes."""
+        parse = handler_module._parse_energy_cdata_element
+        self.assertEqual(
+            parse(
+                {
+                    "name": "legacy",
+                    "parameters": {"dest": "ELEC_TOTAL"},
+                    "values": {"counter": 14},
+                }
+            ),
+            {"legacy_ELEC_TOTAL": 14},
+        )
+        self.assertEqual(
+            parse(
+                {
+                    "name": "legacy",
+                    "parameters": {"period": "YEAR"},
+                    "values": {
+                        "ELEC_HEATING": 12,
+                        "date": "2026-01-01",
+                        "ELEC_INVALID": True,
+                    },
+                }
+            ),
+            {"legacy_ELEC_HEATING": 12},
+        )
+        self.assertEqual(
+            parse(
+                {
+                    "name": "legacy",
+                    "status": "error",
+                    "parameters": {"dest": "ELEC_TOTAL"},
+                    "values": {"counter": 14},
+                }
+            ),
+            {},
+        )
+        self.assertEqual(
+            parse(
+                {
+                    "name": "legacy",
+                    "parameters": {"dest": "TEMP_OUTDOOR"},
+                    "values": {"counter": 14},
+                }
+            ),
+            {},
+        )
 
 
 if __name__ == "__main__":
