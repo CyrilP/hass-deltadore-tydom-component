@@ -23,6 +23,33 @@
             }
         },
         "sensor": {
+            "bddstatus": {
+                "name": "Datenbankstatus"
+            },
+            "javaversion": {
+                "name": "Java-Version"
+            },
+            "libwebsocketsversion": {
+                "name": "libwebsockets-Version"
+            },
+            "lwipversion": {
+                "name": "lwIP-Version"
+            },
+            "mbedtlsversion": {
+                "name": "Mbed TLS-Version"
+            },
+            "siteid": {
+                "name": "Standortkennung"
+            },
+            "urlmediation": {
+                "name": "URL des Vermittlungsservers"
+            },
+            "zigbeereference": {
+                "name": "Referenz des Zigbee-Moduls"
+            },
+            "zigbeeversionsw": {
+                "name": "Zigbee-Softwareversion"
+            },
             "absence": {
                 "name": "Abwesenheitsmodus"
             },
@@ -1656,6 +1683,21 @@
             }
         },
         "binary_sensor": {
+            "apimode": {
+                "name": "API-Modus"
+            },
+            "bddempty": {
+                "name": "Datenbank leer"
+            },
+            "passwordempty": {
+                "name": "Passwort leer"
+            },
+            "pltregistered": {
+                "name": "Plattform registriert"
+            },
+            "updateavailable": {
+                "name": "Update verfügbar"
+            },
             "absence": {
                 "name": "Abwesenheitsmodus"
             },
