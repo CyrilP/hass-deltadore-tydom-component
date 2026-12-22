@@ -260,6 +260,13 @@ class TydomClient:
 
                 json_response = await response.json()
                 response.close()
+                if (
+                    response.status in (400, 401)
+                    and "access_token" not in json_response
+                ):
+                    raise TydomClientApiClientAuthenticationError(
+                        "Delta Dore account credentials rejected"
+                    )
                 access_token = json_response["access_token"]
 
                 response = await session.request(
@@ -290,6 +297,8 @@ class TydomClient:
                 raise TydomClientApiClientAuthenticationError(
                     "Tydom credentials not found"
                 )
+        except TydomClientApiClientAuthenticationError:
+            raise
         except TimeoutError as exception:
             raise TydomClientApiClientCommunicationError(
                 "Timeout error fetching information",
@@ -1034,7 +1043,7 @@ class TydomClient:
         transaction_id, request = self._message_handler.prepare_request(
             method, url, body, headers
         )
-        await self.send_bytes(request)
+        await self.send_bytes(self._cmd_prefix + request)
 
         return transaction_id
 
@@ -1075,7 +1084,7 @@ class TydomClient:
         )
 
         try:
-            await self.send_bytes(request)
+            await self.send_bytes(self._cmd_prefix + request)
             LOGGER.debug(
                 "Sent request to Tydom (%s %s, transaction_id: %s)",
                 method,
@@ -2056,17 +2065,11 @@ class TydomClient:
         safe_endpoint_id = quote(str(endpoint_id), safe="")
         safe_type = quote(str(type_), safe="")
         url = f"/devices/{safe_device_id}/endpoints/{safe_endpoint_id}/cdata?name=histo&type={safe_type}&indexStart={indexStart}&nbElem={nbElement}"
-        # Explicitly mark the GET as having no body, as other TYDOM GET paths
-        # do. This may matter to the cloud mediation relay.
-        headers = {
-            "Content-Length": "0",
-            "Content-Type": "application/json; charset=UTF-8",
-        }
         # The box streams the events one message at a time (about 2 seconds
         # apart), so the reply wait needs the long timeout; the default one
         # (10 s) cuts the stream off after a few events.
         return await self.get_reply_to_request(
-            "GET", url, headers=headers, timeout=timeout, log_timeout=log_timeout
+            "GET", url, timeout=timeout, log_timeout=log_timeout
         )
 
     @staticmethod

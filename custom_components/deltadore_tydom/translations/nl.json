@@ -1,4 +1,372 @@
 {
+    "config": {
+        "step": {
+            "user": {
+                "title": "Configuratie van Delta Dore Tydom",
+                "description": "Kies de configuratiemodus. In de cloudmodus worden de Tydom-inloggegevens automatisch opgehaald uit uw Delta Dore-account. In de handmatige modus voert u het Tydom-wachtwoord rechtstreeks in. Bij lokaal koppelen met de knop wordt het lokale wachtwoord pas opgehaald nadat u uitdrukkelijk op de knop van de gateway hebt gedrukt.",
+                "data": {
+                    "config_mode": "Configuratiemodus"
+                }
+            },
+            "user_manual": {
+                "title": "Configuratie van Delta Dore Tydom",
+                "description": "Configureer uw Tydom-gateway met handmatig ingevoerde inloggegevens.",
+                "data_description": {
+                    "entity_mode": "De volledige modus behoudt de gebruikelijke standaardinstellingen. De vereenvoudigde modus schakelt technische entiteiten uit; u kunt ze later afzonderlijk inschakelen."
+                },
+                "data": {
+                    "host": "IP-adres/hostnaam van Tydom of mediation",
+                    "mac": "MAC-adres (12 tekens, zonder scheidingstekens)",
+                    "password": "Tydom-wachtwoord",
+                    "tydom_password": "Tydom-wachtwoord",
+                    "refresh_interval": "Verversingsinterval in minuten (standaard: 30)",
+                    "zones_away": "Actieve zones in de alarmmodus Afwezig (gescheiden door komma's, bijv. 1,2,4)",
+                    "zones_home": "Actieve zones in de alarmmodus Thuis (gescheiden door komma's, bijv. 1,2,4)",
+                    "zones_night": "Actieve zones in de alarmmodus Nacht (gescheiden door komma's, bijv. 1,2,4)",
+                    "pin": "Alarm-pincode (optioneel, vereist voor alarmbediening)",
+                    "entity_mode": "Entiteitenmodus"
+                }
+            },
+            "user_local_pair": {
+                "title": "Delta Dore Tydom lokaal koppelen",
+                "description": "Gebruik dit alleen voor een lokale gateway waarvan het wachtwoord onbekend is. Vul eerst alle velden in. Druk als laatste stap op de fysieke knop van de gateway en kies meteen Verzenden; wijzig het formulier niet tussen het indrukken van de knop en het verzenden. Het tijdelijke koppelvenster wordt eenmalig gebruikt om het lokale wachtwoord op te halen; het wachtwoord zelf wordt nooit getoond of gelogd.",
+                "data_description": {
+                    "entity_mode": "De volledige modus behoudt de gebruikelijke standaardinstellingen. De vereenvoudigde modus schakelt technische entiteiten uit; u kunt ze later afzonderlijk inschakelen."
+                },
+                "data": {
+                    "host": "IP-adres/hostnaam van de lokale Tydom-gateway",
+                    "mac": "MAC-adres (12 tekens, zonder scheidingstekens)",
+                    "refresh_interval": "Verversingsinterval in minuten (standaard: 30)",
+                    "zones_away": "Actieve zones in de alarmmodus Afwezig (gescheiden door komma's, bijv. 1,2,4)",
+                    "zones_home": "Actieve zones in de alarmmodus Thuis (gescheiden door komma's, bijv. 1,2,4)",
+                    "zones_night": "Actieve zones in de alarmmodus Nacht (gescheiden door komma's, bijv. 1,2,4)",
+                    "pin": "Alarm-pincode (optioneel, vereist voor alarmbediening)",
+                    "entity_mode": "Entiteitenmodus"
+                }
+            },
+            "user_cloud": {
+                "title": "Configuratie van Delta Dore Tydom",
+                "description": "Configureer uw Tydom-gateway met uw Delta Dore-cloudaccount. Het Tydom-wachtwoord wordt automatisch opgehaald.",
+                "data_description": {
+                    "entity_mode": "De volledige modus behoudt de gebruikelijke standaardinstellingen. De vereenvoudigde modus schakelt technische entiteiten uit; u kunt ze later afzonderlijk inschakelen."
+                },
+                "data": {
+                    "host": "IP-adres/hostnaam van Tydom of mediation (gebruik 'mediation.tydom.com' voor cloudmodus)",
+                    "mac": "MAC-adres (12 tekens, zonder scheidingstekens)",
+                    "email": "E-mailadres van het Delta Dore-cloudaccount",
+                    "password": "Wachtwoord van het Delta Dore-cloudaccount",
+                    "tydom_password": "Tydom-wachtwoord (automatisch opgehaald)",
+                    "refresh_interval": "Verversingsinterval in minuten (standaard: 30)",
+                    "zones_away": "Actieve zones in de alarmmodus Afwezig (gescheiden door komma's, bijv. 1,2,4)",
+                    "zones_home": "Actieve zones in de alarmmodus Thuis (gescheiden door komma's, bijv. 1,2,4)",
+                    "zones_night": "Actieve zones in de alarmmodus Nacht (gescheiden door komma's, bijv. 1,2,4)",
+                    "pin": "Alarm-pincode (optioneel, vereist voor alarmbediening)",
+                    "entity_mode": "Entiteitenmodus"
+                }
+            },
+            "discovery_confirm": {
+                "title": "Configuratie van Delta Dore Tydom",
+                "description": "Er is een Tydom-gateway gevonden ({name}). Kies de configuratiemodus. Bij lokaal koppelen met de knop wordt het lokale wachtwoord pas opgehaald nadat u uitdrukkelijk op de knop van de gateway hebt gedrukt.",
+                "data": {
+                    "config_mode": "Configuratiemodus"
+                }
+            },
+            "discovery_confirm_manual": {
+                "title": "Configuratie van Delta Dore Tydom",
+                "description": "Er is een Tydom-gateway gevonden ({name}). Configureer deze met handmatig ingevoerde inloggegevens.",
+                "data_description": {
+                    "entity_mode": "De volledige modus behoudt de gebruikelijke standaardinstellingen. De vereenvoudigde modus schakelt technische entiteiten uit; u kunt ze later afzonderlijk inschakelen."
+                },
+                "data": {
+                    "host": "IP-adres/hostnaam van Tydom of mediation",
+                    "mac": "MAC-adres (12 tekens, zonder scheidingstekens)",
+                    "tydom_password": "Tydom-wachtwoord",
+                    "refresh_interval": "Verversingsinterval in minuten (standaard: 30)",
+                    "zones_away": "Actieve zones in de alarmmodus Afwezig (gescheiden door komma's, bijv. 1,2,4)",
+                    "zones_home": "Actieve zones in de alarmmodus Thuis (gescheiden door komma's, bijv. 1,2,4)",
+                    "zones_night": "Actieve zones in de alarmmodus Nacht (gescheiden door komma's, bijv. 1,2,4)",
+                    "pin": "Alarm-pincode (optioneel, vereist voor alarmbediening)",
+                    "entity_mode": "Entiteitenmodus"
+                }
+            },
+            "discovery_confirm_local_pair": {
+                "title": "Gevonden Delta Dore Tydom lokaal koppelen",
+                "description": "Er is een Tydom-gateway gevonden ({name}). Gebruik dit alleen als het lokale wachtwoord onbekend is. Vul eerst alle velden in. Druk als laatste stap op de fysieke knop van de gateway en kies meteen Verzenden; wijzig het formulier niet tussen het indrukken van de knop en het verzenden. Het tijdelijke koppelvenster wordt eenmalig gebruikt om het lokale wachtwoord op te halen; het wachtwoord zelf wordt nooit getoond of gelogd.",
+                "data_description": {
+                    "entity_mode": "De volledige modus behoudt de gebruikelijke standaardinstellingen. De vereenvoudigde modus schakelt technische entiteiten uit; u kunt ze later afzonderlijk inschakelen."
+                },
+                "data": {
+                    "host": "IP-adres/hostnaam van de lokale Tydom-gateway",
+                    "mac": "MAC-adres (12 tekens, zonder scheidingstekens)",
+                    "refresh_interval": "Verversingsinterval in minuten (standaard: 30)",
+                    "zones_away": "Actieve zones in de alarmmodus Afwezig (gescheiden door komma's, bijv. 1,2,4)",
+                    "zones_home": "Actieve zones in de alarmmodus Thuis (gescheiden door komma's, bijv. 1,2,4)",
+                    "zones_night": "Actieve zones in de alarmmodus Nacht (gescheiden door komma's, bijv. 1,2,4)",
+                    "pin": "Alarm-pincode (optioneel, vereist voor alarmbediening)",
+                    "entity_mode": "Entiteitenmodus"
+                }
+            },
+            "discovery_confirm_cloud": {
+                "title": "Configuratie van Delta Dore Tydom",
+                "description": "Er is een Tydom-gateway gevonden ({name}). Configureer deze met uw Delta Dore-cloudaccount. Het Tydom-wachtwoord wordt automatisch opgehaald.",
+                "data_description": {
+                    "entity_mode": "De volledige modus behoudt de gebruikelijke standaardinstellingen. De vereenvoudigde modus schakelt technische entiteiten uit; u kunt ze later afzonderlijk inschakelen."
+                },
+                "data": {
+                    "host": "IP-adres/hostnaam van Tydom of mediation (gebruik 'mediation.tydom.com' voor cloudmodus)",
+                    "mac": "MAC-adres (12 tekens, zonder scheidingstekens)",
+                    "email": "E-mailadres van het Delta Dore-cloudaccount",
+                    "password": "Wachtwoord van het Delta Dore-cloudaccount",
+                    "refresh_interval": "Verversingsinterval in minuten (standaard: 30)",
+                    "zones_away": "Actieve zones in de alarmmodus Afwezig (gescheiden door komma's, bijv. 1,2,4)",
+                    "zones_home": "Actieve zones in de alarmmodus Thuis (gescheiden door komma's, bijv. 1,2,4)",
+                    "zones_night": "Actieve zones in de alarmmodus Nacht (gescheiden door komma's, bijv. 1,2,4)",
+                    "pin": "Alarm-pincode (optioneel, vereist voor alarmbediening)",
+                    "entity_mode": "Entiteitenmodus"
+                }
+            },
+            "reauth_confirm": {
+                "title": "Delta Dore Tydom opnieuw verifiëren",
+                "description": "De inloggegevens voor {name} zijn verlopen of ongeldig. Werk ze bij."
+            },
+            "reconfigure": {
+                "title": "Delta Dore Tydom opnieuw configureren",
+                "description": "Werk de inloggegevens van {name} bij. In cloudmodus wordt het wachtwoord van uw Delta Dore-account alleen gebruikt om het gatewaywachtwoord op te halen en niet opgeslagen.",
+                "data": {
+                    "email": "E-mailadres van het Delta Dore-cloudaccount",
+                    "password": "Wachtwoord van het Delta Dore-cloudaccount",
+                    "host": "IP-adres/hostnaam van Tydom of mediation (gebruik 'mediation.tydom.com' voor cloudmodus)",
+                    "tydom_password": "Tydom-wachtwoord"
+                }
+            }
+        },
+        "error": {
+            "already_configured": "Apparaat is al geconfigureerd",
+            "invalid_host": "Hostnaam of IP-adres is ongeldig",
+            "invalid_macaddress": "MAC-adres is ongeldig",
+            "invalid_email": "E-mailadres is ongeldig",
+            "invalid_password": "Wachtwoord is ongeldig",
+            "invalid_refresh_interval": "Verversingsinterval is ongeldig",
+            "communication_error": "Kan geen verbinding maken met de Tydom-gateway",
+            "authentication_error": "Verificatiefout",
+            "local_pairing_failed": "Het lokale koppelvenster was niet beschikbaar of de gateway gaf geen wachtwoord terug. Druk op de knop van de gateway en verzend het formulier opnieuw.",
+            "invalid_zone_config": "Zoneconfiguratie is ongeldig. Syntaxis: zone_id_1,zone_id_2... Voorbeeld: 1,2,4",
+            "validation_error": "Validatiefout",
+            "value_out_of_range": "Waarde valt buiten het toegestane bereik",
+            "value_invalid_step": "Waarde is geen veelvoud van de toegestane stap",
+            "value_invalid_enum": "Waarde is geen toegestane waarde",
+            "attribute_not_writable": "Attribuut is niet schrijfbaar"
+        },
+        "abort": {
+            "discover_timeout": "Kan geen apparaten zoeken",
+            "no_bridges": "Geen apparaat gevonden",
+            "all_configured": "Alle apparaten zijn al geconfigureerd",
+            "unknown": "Er is een onbekende fout opgetreden",
+            "cannot_connect": "Kan geen verbinding maken met het apparaat",
+            "already_configured": "Apparaat is al geconfigureerd",
+            "reauth_entry_not_found": "Item voor nieuwe verificatie niet gevonden",
+            "reauth_successful": "Nieuwe verificatie geslaagd",
+            "reconfigure_successful": "Herconfiguratie geslaagd"
+        }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "title": "Opties voor Delta Dore Tydom",
+                "description": "Kies een optie",
+                "menu_options": {
+                    "configure": "Configureren (entiteitenmodus, zones, verversingsinterval, alarm-pincode)",
+                    "actions": "Acties (apparaten herladen)"
+                }
+            },
+            "configure": {
+                "title": "Configuratie van Delta Dore Tydom",
+                "description": "Werk de instellingen van uw Tydom-integratie bij.",
+                "data_description": {
+                    "entity_mode": "De vereenvoudigde modus schakelt technische entiteiten uit, ook als ze al aanwezig zijn. Automatiseringen die ze gebruiken, ontvangen geen updates meer. Bij terugkeer naar de volledige modus worden alleen de entiteiten hersteld die door deze modus zijn uitgeschakeld. Afzonderlijke wijzigingen blijven behouden bij het herladen."
+                },
+                "data": {
+                    "pin": "Alarm-pincode (optioneel, vereist voor alarmbediening)",
+                    "entity_mode": "Entiteitenmodus",
+                    "refresh_interval": "Verversingsinterval in minuten (standaard: 30)",
+                    "zones_away": "Actieve zones in de alarmmodus Afwezig (gescheiden door komma's, bijv. 1,2,4)",
+                    "zones_home": "Actieve zones in de alarmmodus Thuis (gescheiden door komma's, bijv. 1,2,4)",
+                    "zones_night": "Actieve zones in de alarmmodus Nacht (gescheiden door komma's, bijv. 1,2,4)"
+                }
+            },
+            "actions": {
+                "title": "Acties voor Delta Dore Tydom",
+                "description": "Beschikbare acties voor de Tydom-integratie{status}\n\nStatus van de hub: {hub_status}",
+                "data": {
+                    "reload_devices": "Apparaten herladen",
+                    "reload_devices_button": "Alle apparaten herladen"
+                }
+            }
+        },
+        "error": {
+            "invalid_refresh_interval": "Verversingsinterval is ongeldig",
+            "invalid_zone_config": "Zoneconfiguratie is ongeldig. Syntaxis: zone_id_1,zone_id_2... Voorbeeld: 1,2,4",
+            "reload_error": "Fout bij het herladen van apparaten",
+            "hub_not_found": "Tydom-hub niet gevonden"
+        }
+    },
+    "selector": {
+        "entity_mode": {
+            "options": {
+                "all": "Volledig (alle entiteiten)",
+                "simplified": "Vereenvoudigd (essentiële entiteiten)"
+            }
+        },
+        "config_mode": {
+            "options": {
+                "tydom_cloud_account": "Tydom-inloggegevens ophalen via het Delta Dore-cloudaccount",
+                "tydom_credentials": "Tydom-inloggegevens handmatig invoeren",
+                "tydom_local_button_pairing": "Lokaal koppelen met de knop van de gateway"
+            }
+        }
+    },
+    "services": {
+        "get_schedule": {
+            "name": "TYDOM-programma ophalen (alleen-lezen)",
+            "description": "Experimentele alleen-lezen momentopname van het volledige programmeerdocument van de gateway, inclusief gedeelde routines. Geeft de oorspronkelijke gegevens terug zonder ze om te zetten naar een weekschema voor een specifieke thermostaat en zonder iets te wijzigen. Vereist een antwoordvariabele.",
+            "fields": {
+                "config_entry_id": {
+                    "name": "TYDOM-integratie-item",
+                    "description": "Gateway waarvan het programmeerdocument moet worden gelezen."
+                }
+            }
+        },
+        "set_mode_using_stored_pin": {
+            "name": "Alarmmodus instellen met de opgeslagen pincode",
+            "description": "Schakelt het alarm in of uit met de pincode die is opgeslagen in de TYDOM-integratie-instellingen van dit alarm. Wie deze actie mag gebruiken, hoeft de pincode niet opnieuw in te voeren. De codevraag van het alarmpaneel en de normale controles bij het inschakelen blijven ongewijzigd.",
+            "fields": {
+                "mode": {
+                    "name": "Alarmmodus",
+                    "description": "Gebruikt de geconfigureerde zones voor Afwezig, Thuis of Nacht, of schakelt het alarm uit."
+                }
+            }
+        },
+        "acknowledge_events": {
+            "name": "Storingsgebeurtenissen bevestigen",
+            "description": "Bevestigt alle storingsgebeurtenissen van het alarm."
+        },
+        "force_arm": {
+            "name": "Inschakelen van het alarm forceren",
+            "description": "Forceert uitdrukkelijk een alarmmodus ondanks storingen waardoor normaal inschakelen werd geweigerd.",
+            "fields": {
+                "code": {
+                    "name": "TYXAL-gebruikerscode",
+                    "description": "Gebruikerscode die het alarm mag inschakelen."
+                },
+                "mode": {
+                    "name": "Inschakelmodus",
+                    "description": "In Home Assistant geconfigureerde alarmmodus die moet worden geforceerd."
+                }
+            }
+        },
+        "get_events": {
+            "name": "Alarmgebeurtenissen ophalen",
+            "description": "Alarmgebeurtenissen ophalen",
+            "fields": {
+                "event_type": {
+                    "name": "Type gebeurtenis",
+                    "description": "Type alarmgebeurtenis"
+                }
+            }
+        },
+        "get_alarm_products": {
+            "name": "Alarmproducten en -zones ophalen",
+            "description": "Haalt de producten en zones op die in een TYXAL-alarm zijn geconfigureerd."
+        },
+        "get_alarm_product_configuration": {
+            "name": "Configuratie van een alarmproduct ophalen",
+            "description": "Haalt de activeringsstatus en zonetoewijzing van een TYXAL-alarmproduct op terwijl de CS8000 in de onderhoudsmodus staat.",
+            "fields": {
+                "code": {
+                    "name": "TYXAL-installateurscode",
+                    "description": "Installateurscode die wordt gebruikt terwijl de CS8000 in de onderhoudsmodus staat."
+                },
+                "product_id": {
+                    "name": "Product-ID",
+                    "description": "ID die wordt teruggegeven door 'Alarmproducten en -zones ophalen'."
+                }
+            }
+        },
+        "enter_alarm_maintenance": {
+            "name": "Onderhoudsmodus van het alarm activeren",
+            "description": "Zet een uitgeschakelde TYXAL CS8000 in de onderhoudsmodus voordat de configuratie wordt gelezen of gewijzigd.",
+            "fields": {
+                "code": {
+                    "name": "TYXAL-installateurscode",
+                    "description": "Installateurscode voor de CS8000. Gebruik geen gewone gebruikerscode van het alarm."
+                }
+            }
+        },
+        "exit_alarm_maintenance": {
+            "name": "Onderhoudsmodus van het alarm verlaten",
+            "description": "Zet een TYXAL CS8000 vanuit de onderhoudsmodus terug in de normale uitgeschakelde status.",
+            "fields": {
+                "code": {
+                    "name": "TYXAL-installateurscode",
+                    "description": "Installateurscode voor de CS8000."
+                }
+            }
+        },
+        "configure_alarm_product": {
+            "name": "Alarmproduct configureren",
+            "description": "Schakelt een TYXAL-product in of uit en wijzigt de zonetoewijzing.",
+            "fields": {
+                "code": {
+                    "name": "TYXAL-installateurscode",
+                    "description": "Installateurscode die wordt gebruikt terwijl de CS8000 in de onderhoudsmodus staat."
+                },
+                "product_id": {
+                    "name": "Product-ID",
+                    "description": "ID die wordt teruggegeven door 'Alarmproducten en -zones ophalen'."
+                },
+                "active": {
+                    "name": "Actief",
+                    "description": "Of het product deel moet uitmaken van het alarmsysteem."
+                },
+                "zone": {
+                    "name": "Zone",
+                    "description": "Zone waaraan het product moet worden toegewezen."
+                }
+            }
+        },
+        "rename_alarm_zone": {
+            "name": "Naam van een alarmzone wijzigen",
+            "description": "Wijzigt de aangepaste naam van een TYXAL-alarmzone, of wist deze als u een lege naam opgeeft.",
+            "fields": {
+                "code": {
+                    "name": "TYXAL-installateurscode",
+                    "description": "Installateurscode die wordt gebruikt terwijl de CS8000 in de onderhoudsmodus staat."
+                },
+                "zone_id": {
+                    "name": "Zone-ID",
+                    "description": "ID die wordt teruggegeven door 'Alarmproducten en -zones ophalen'."
+                },
+                "name": {
+                    "name": "Zonenaam",
+                    "description": "Nieuwe aangepaste naam voor de zone. Geef een lege tekenreeks op om het aangepaste of standaardlabel te wissen."
+                }
+            }
+        },
+        "reload_devices": {
+            "name": "Apparaten herladen",
+            "description": "Herlaadt alle apparaten en entiteiten zoals bij de eerste start. Deze actie verwijdert alle bestaande entiteiten en maakt ze volledig opnieuw aan."
+        },
+        "activate_group_scenario": {
+            "name": "Scenario voor een groep activeren",
+            "description": "Activeert een scenario voor een Tydom-groep",
+            "fields": {
+                "scenario_id": {
+                    "name": "Scenario-ID",
+                    "description": "De ID van het te activeren scenario"
+                }
+            }
+        }
+    },
     "entity": {
         "update": {
             "firmware": {
@@ -6,6 +374,33 @@
             }
         },
         "sensor": {
+            "bddstatus": {
+                "name": "Databasestatus"
+            },
+            "javaversion": {
+                "name": "Java-versie"
+            },
+            "libwebsocketsversion": {
+                "name": "libwebsockets-versie"
+            },
+            "lwipversion": {
+                "name": "lwIP-versie"
+            },
+            "mbedtlsversion": {
+                "name": "Mbed TLS-versie"
+            },
+            "siteid": {
+                "name": "Locatie-ID"
+            },
+            "urlmediation": {
+                "name": "URL van bemiddelingsserver"
+            },
+            "zigbeereference": {
+                "name": "Referentie van Zigbee-module"
+            },
+            "zigbeeversionsw": {
+                "name": "Zigbee-softwareversie"
+            },
             "absence": {
                 "name": "Afwezigheidsmodus"
             },
@@ -1639,6 +2034,21 @@
             }
         },
         "binary_sensor": {
+            "apimode": {
+                "name": "API-modus"
+            },
+            "bddempty": {
+                "name": "Database leeg"
+            },
+            "passwordempty": {
+                "name": "Wachtwoord leeg"
+            },
+            "pltregistered": {
+                "name": "Platform geregistreerd"
+            },
+            "updateavailable": {
+                "name": "Update beschikbaar"
+            },
             "absence": {
                 "name": "Afwezigheidsmodus"
             },

@@ -1,6 +1,21 @@
 {
   "entity": {
     "binary_sensor": {
+      "apimode": {
+        "default": "mdi:api"
+      },
+      "bddempty": {
+        "default": "mdi:database-off-outline"
+      },
+      "passwordempty": {
+        "default": "mdi:lock-alert-outline"
+      },
+      "pltregistered": {
+        "default": "mdi:check-decagram-outline"
+      },
+      "updateavailable": {
+        "default": "mdi:update"
+      },
       "absence": {
         "default": "mdi:home-export-outline"
       },
@@ -849,6 +864,33 @@
       }
     },
     "sensor": {
+      "bddstatus": {
+        "default": "mdi:database-check-outline"
+      },
+      "javaversion": {
+        "default": "mdi:language-java"
+      },
+      "libwebsocketsversion": {
+        "default": "mdi:web"
+      },
+      "lwipversion": {
+        "default": "mdi:ip-network-outline"
+      },
+      "mbedtlsversion": {
+        "default": "mdi:shield-lock-outline"
+      },
+      "siteid": {
+        "default": "mdi:identifier"
+      },
+      "urlmediation": {
+        "default": "mdi:link-variant"
+      },
+      "zigbeereference": {
+        "default": "mdi:zigbee"
+      },
+      "zigbeeversionsw": {
+        "default": "mdi:zigbee"
+      },
       "absence": {
         "default": "mdi:home-export-outline"
       },

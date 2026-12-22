@@ -87,11 +87,6 @@ _module(
     MEDIATION_URL="mediation.tydom.com",
 )
 _module(
-    "custom_components.deltadore_tydom.home_climate",
-    HomeClimateState=MagicMock,
-    HVAC_OPTIONS={},
-)
-_module(
     "custom_components.deltadore_tydom.tydom.MessageHandler",
     MessageHandler=MagicMock(),
 )
@@ -163,6 +158,84 @@ def _websocket() -> MagicMock:
 async def _no_timeout(_duration):
     """Provide a real async timeout context for isolated pairing tests."""
     yield
+
+
+def _response(status: int, payload: dict) -> MagicMock:
+    """Create a Delta Dore API response."""
+    return MagicMock(
+        status=status,
+        text=AsyncMock(return_value=""),
+        json=AsyncMock(return_value=payload),
+    )
+
+
+class TestCloudCredentials(IsolatedAsyncioTestCase):
+    """Keep rejected credentials distinct from communication failures."""
+
+    async def _lookup(self, signin, sites=None):
+        """Look up the gateway password through a simulated account."""
+        session = MagicMock()
+        session.request = AsyncMock(
+            side_effect=[_response(200, {"token_endpoint": "signin"}), sites]
+        )
+        session.post = AsyncMock(side_effect=[signin])
+        with (
+            patch.object(client_module.async_timeout, "timeout", _no_timeout),
+            patch.object(
+                client_module, "encode_multipart_formdata", return_value=(b"", "")
+            ),
+            patch.object(client_module.aiohttp, "ClientError", _ClientConnectionError),
+            patch.object(client_module.traceback, "print_exception"),
+        ):
+            return await TydomClient.async_get_credentials(
+                session, "user@example.com", "secret", "001A25000000"
+            )
+
+    async def test_matching_gateway_returns_its_password(self) -> None:
+        """A successful lookup returns the gateway password."""
+        gateway = {"mac": "001A25000000", "password": "gateway-secret"}
+        password = await self._lookup(
+            _response(200, {"access_token": "token"}),
+            _response(200, {"sites": [{"gateway": gateway}]}),
+        )
+        self.assertEqual(password, "gateway-secret")
+
+    async def test_unknown_gateway_is_an_authentication_error(self) -> None:
+        """An account without the gateway keeps the typed exception."""
+        with self.assertRaises(client_module.TydomClientApiClientAuthenticationError):
+            await self._lookup(
+                _response(200, {"access_token": "token"}),
+                _response(200, {"sites": []}),
+            )
+
+    async def test_rejected_account_is_an_authentication_error(self) -> None:
+        """A refused sign-in has no access token."""
+        for status in (400, 401):
+            with (
+                self.subTest(status=status),
+                self.assertRaises(
+                    client_module.TydomClientApiClientAuthenticationError
+                ),
+            ):
+                await self._lookup(_response(status, {"error": "access_denied"}))
+
+    async def test_other_failures_are_not_authentication_errors(self) -> None:
+        """Network and server failures must not blame the credentials."""
+        for failure, expected in (
+            (TimeoutError(), client_module.TydomClientApiClientCommunicationError),
+            (
+                _ClientConnectionError(),
+                client_module.TydomClientApiClientCommunicationError,
+            ),
+            (_response(500, {}), client_module.TydomClientApiClientError),
+        ):
+            with self.subTest(failure=type(failure).__name__):
+                with self.assertRaises(expected) as raised:
+                    await self._lookup(failure)
+                self.assertNotIsInstance(
+                    raised.exception,
+                    client_module.TydomClientApiClientAuthenticationError,
+                )
 
 
 class TestLocalPasswordPairing(IsolatedAsyncioTestCase):
@@ -247,33 +320,6 @@ class TestLocalPasswordPairing(IsolatedAsyncioTestCase):
 class TestHistoricCdataRequest(IsolatedAsyncioTestCase):
     """Exercise request framing for streamed historical data."""
 
-    async def test_history_request_includes_empty_body_headers(self) -> None:
-        """The history GET explicitly marks its empty body for the cloud relay."""
-        client = TydomClient(
-            None, "test", "001122334455", "password", host="mediation.tydom.com"
-        )
-        client.get_reply_to_request = AsyncMock(return_value=[])
-
-        result = await client.get_historic_cdata(
-            "1723280440",
-            "1723280440",
-            "OPEN_ISSUES",
-            nbElement=10,
-            timeout=60.0,
-            log_timeout=False,
-        )
-        self.assertEqual(result, [])
-        client.get_reply_to_request.assert_awaited_once_with(
-            "GET",
-            "/devices/1723280440/endpoints/1723280440/cdata?name=histo&type=OPEN_ISSUES&indexStart=0&nbElem=10",
-            headers={
-                "Content-Length": "0",
-                "Content-Type": "application/json; charset=UTF-8",
-            },
-            timeout=60.0,
-            log_timeout=False,
-        )
-
     async def test_successful_request_send_is_logged_without_query_secrets(
         self,
     ) -> None:
@@ -311,6 +357,60 @@ class TestHistoricCdataRequest(IsolatedAsyncioTestCase):
             "123456",
         )
         self.assertNotIn("do-not-log", repr(logger.mock_calls))
+
+
+class TestTrackedRequestFraming(IsolatedAsyncioTestCase):
+    """Apply the same relay prefix as other TYDOM WebSocket requests."""
+
+    async def test_untracked_requests_use_exactly_one_cloud_prefix(self) -> None:
+        """Cloud requests have one relay prefix; local requests have none."""
+        from test_protocol_responses import MessageHandler
+
+        for host, prefix in (("local", b""), ("mediation.tydom.com", b"\x02")):
+            with self.subTest(host=host):
+                client = TydomClient(
+                    None, "test", "001122334455", "password", host=host
+                )
+                client._message_handler = MessageHandler(client, prefix)
+                client.send_bytes = AsyncMock()
+                await client.send_request("GET", "/configs/file")
+                frame = client.send_bytes.await_args.args[0]
+                self.assertTrue(
+                    frame.startswith(prefix + b"GET /configs/file HTTP/1.1\r\n")
+                )
+                self.assertEqual(frame.count(b"\x02"), len(prefix))
+
+    async def test_history_requests_use_exactly_one_cloud_prefix(self) -> None:
+        """The actual OPEN_ISSUES request includes the mediation envelope."""
+        from test_protocol_responses import MessageHandler
+
+        for host, prefix in (("local", b""), ("mediation.tydom.com", b"\x02")):
+            with self.subTest(host=host):
+                client = TydomClient(
+                    None, "test", "001122334455", "password", host=host
+                )
+                handler = MessageHandler(client, prefix)
+                client._message_handler = handler
+                handler.get_reply = MagicMock(return_value={"done": True, "events": []})
+                handler.get_reply_error = MagicMock(return_value=None)
+
+                async def respond(_frame):
+                    for event in handler._end_reply_events.values():
+                        event.set()
+
+                client.send_bytes = AsyncMock(side_effect=respond)
+                with patch.object(client_module.async_timeout, "timeout", _no_timeout):
+                    self.assertEqual(
+                        await client.get_historic_cdata("20", "10", "OPEN_ISSUES"), []
+                    )
+                frame = client.send_bytes.await_args.args[0]
+                self.assertTrue(
+                    frame.startswith(
+                        prefix
+                        + b"GET /devices/20/endpoints/10/cdata?name=histo&type=OPEN_ISSUES"
+                    )
+                )
+                self.assertEqual(frame.count(b"\x02"), len(prefix))
 
 
 class TestManagedConnection(IsolatedAsyncioTestCase):

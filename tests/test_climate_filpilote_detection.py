@@ -160,6 +160,8 @@ _module(
     LightEntity=_StubEntity,
     ColorMode=MagicMock(),
     ATTR_BRIGHTNESS="brightness",
+    ATTR_COLOR_TEMP_KELVIN="color_temp_kelvin",
+    ATTR_XY_COLOR="xy_color",
 )
 
 # --- homeassistant.components.update ---
@@ -184,6 +186,11 @@ _module(
     "homeassistant.util.percentage",
     percentage_to_ranged_value=MagicMock(),
     ranged_value_to_percentage=MagicMock(),
+)
+_module(
+    "homeassistant.util.color",
+    color_temperature_kelvin_to_mired=MagicMock(),
+    color_temperature_mired_to_kelvin=MagicMock(),
 )
 _module("homeassistant.util")
 
@@ -693,6 +700,76 @@ class RequestedClimateTargetTests(IsolatedAsyncioTestCase):
         self.addCleanup(entity._get_command_tracker().close)
         return entity, client
 
+    async def test_dual_zone_heating_setpoint_alias_uses_shared_endpoint(self):
+        """Write each zone's heating setpoint through its own device ID."""
+        client = MagicMock()
+        client.put_devices_data = AsyncMock()
+        metadata = {
+            "authorization": {
+                "type": "string",
+                "permission": "r",
+                "enum_values": ["HEATING"],
+            },
+            "setpoint": {
+                "type": "numeric",
+                "permission": "rw",
+                "min": 5,
+                "max": 19,
+            },
+            "heatingSetpoint": {
+                "type": "numeric",
+                "permission": "rw",
+                "min": 10,
+                "max": 27,
+            },
+        }
+        entities = []
+        devices = []
+        for device_id, name in (
+            ("1679495242", "Étage"),
+            ("1679495243", "Rez de Chaussée"),
+        ):
+            device = TydomBoiler(
+                client,
+                device_id,
+                device_id,
+                name,
+                "boiler",
+                "1679495242",
+                metadata,
+                {
+                    "authorization": "HEATING",
+                    "useMode": "SCHED",
+                    "setpoint": 17.0,
+                    "heatingSetpoint": 17.0,
+                },
+            )
+            entity = HaClimate(device, hass=MagicMock())
+            entity.async_write_ha_state = MagicMock()
+            entity._command_listening = True
+            self.addCleanup(entity._get_command_tracker().close)
+            entities.append(entity)
+            devices.append(device)
+
+        for entity in entities:
+            self.assertEqual(entity.reported_target_temperature, 17.0)
+            await entity.async_set_temperature(temperature=20)
+            self.assertEqual(entity.target_temperature, 20)
+            self.assertTrue(entity.extra_state_attributes["command_pending"])
+
+        self.assertEqual(
+            client.put_devices_data.await_args_list,
+            [
+                call("1679495242", "1679495242", "heatingSetpoint", "20"),
+                call("1679495243", "1679495242", "heatingSetpoint", "20"),
+            ],
+        )
+        for entity, device in zip(entities, devices, strict=True):
+            device.heatingSetpoint = 20.0
+            entity._handle_climate_update()
+            self.assertFalse(entity.extra_state_attributes["command_pending"])
+            self.assertEqual(entity.reported_target_temperature, 20.0)
+
     async def test_all_climate_profiles_display_request_without_self_confirmation(self):
         """Heat, cool, Naviclim, Tywell and TRV targets share one behaviour."""
         profiles = [
@@ -963,6 +1040,62 @@ class TywellAreaModeTests(IsolatedAsyncioTestCase):
         client.put_area_data.assert_awaited_once_with("7", "setpoint", "21.5")
         client.put_devices_data.assert_not_awaited()
 
+    async def test_heating_setpoint_alias_does_not_change_typass_area_control(self):
+        """Keep area register choice and limits on the existing setpoint."""
+        entity, client = _thermostat(
+            device_type="re2020ControlBoiler",
+            metadata={
+                "authorization": {"enum_values": ["STOP", "HEATING"]},
+                "setpoint": {
+                    "type": "numeric",
+                    "permission": "rw",
+                    "min": 5,
+                    "max": 19,
+                    "step": 0.5,
+                },
+                "heatingSetpoint": {
+                    "type": "numeric",
+                    "permission": "rw",
+                    "min": 10,
+                    "max": 27,
+                    "step": 1,
+                },
+            },
+            data={
+                "area_id": "7",
+                "authorization": "HEATING",
+                "localMode": "NORMAL",
+                "setpoint": 17.0,
+                "heatingSetpoint": 18.0,
+            },
+        )
+        client.put_area_data = AsyncMock()
+        entity.async_write_ha_state = MagicMock()
+        entity._command_listening = True
+        self.addCleanup(entity._get_command_tracker().close)
+
+        self.assertTrue(entity._device.uses_area_local_mode)
+        self.assertEqual(entity._device.area_setpoint_attribute(), "setpoint")
+        self.assertEqual(entity.reported_target_temperature, 17.0)
+        self.assertEqual(entity.min_temp, 5.0)
+        self.assertEqual(entity.max_temp, 19.0)
+        self.assertEqual(entity.target_temperature_step, 0.5)
+        with (
+            patch.dict(sys.modules, {"homeassistant.exceptions": _ha_exceptions}),
+            self.assertRaises(_HomeAssistantError),
+        ):
+            await entity.async_set_temperature(temperature=20)
+        client.put_area_data.assert_not_awaited()
+        self.assertFalse(entity.extra_state_attributes["command_pending"])
+
+        await entity.async_set_temperature(temperature=19)
+        client.put_area_data.assert_awaited_once_with("7", "setpoint", "19")
+        self.assertTrue(entity.extra_state_attributes["command_pending"])
+        entity._device.setpoint = 19.0
+        entity._handle_climate_update()
+        self.assertFalse(entity.extra_state_attributes["command_pending"])
+        self.assertEqual(entity.reported_target_temperature, 19.0)
+
     async def test_off_heat_commands_use_the_area_local_mode(self) -> None:
         """Zone switching does not write the endpoint or seasonal authorization."""
         entity, client = self._zone()
@@ -1125,6 +1258,18 @@ class LocalModeZoneTests(IsolatedAsyncioTestCase):
                 "max": 50.0,
                 "step": 0.5,
             },
+            # Present in Stephan's RF7110 diagnostic; this is also used by
+            # pilot-wire devices, so it cannot by itself identify the profile.
+            "overrideThermicLevel": {
+                "type": "string",
+                "permission": "rw",
+                "enum_values": ["STOP", "ANTI_FROST"],
+            },
+            "thermicLevel": {
+                "type": "string",
+                "permission": "rw",
+                "enum_values": ["STOP", "ANTI_FROST"],
+            },
             "overrideSetpoint": {
                 "type": "numeric",
                 "permission": "rw",
@@ -1262,6 +1407,97 @@ class LocalModeZoneTests(IsolatedAsyncioTestCase):
         self.assertFalse(entity._is_filpilote)
         self.assertEqual(entity._attr_hvac_modes, [HVACMode.OFF, HVACMode.HEAT])
 
+    @classmethod
+    def _typass_atl_zone(cls, *, use_mode="SCHED", local_mode="NORMAL"):
+        """Reproduce the two TYPASS ATL endpoints reported by the gateway."""
+        entity, client = cls._rf7110_zone(
+            use_mode=use_mode, local_mode=local_mode, device_type="boiler"
+        )
+        metadata = entity._device._metadata
+        metadata.pop("absenceSetpoint")
+        metadata.pop("antiFrostSetpoint")
+        metadata.update(
+            {
+                "anticipation": {
+                    "type": "string",
+                    "permission": "rw",
+                    "enum_values": ["ON", "OFF"],
+                },
+                "minHeatSetpoint": {"type": "numeric", "permission": "r"},
+                "maxHeatSetpoint": {"type": "numeric", "permission": "r"},
+                "setpoint": {"type": "numeric", "permission": "rw"},
+            }
+        )
+        entity._device.setpoint = 20.0
+        return HaClimate(entity._device, hass=MagicMock()), client
+
+    def test_typass_schedule_keeps_existing_heat_mode(self) -> None:
+        """An RF7110-like override signature must not change TYPASS modes."""
+        for use_mode in ("SCHED", "OVERRIDE", "MANUAL"):
+            with self.subTest(use_mode=use_mode):
+                entity, _client = self._typass_atl_zone(use_mode=use_mode)
+                self.assertFalse(entity._uses_scheduled_local_mode)
+                self.assertEqual(entity.hvac_mode, HVACMode.HEAT)
+                self.assertNotIn(HVACMode.AUTO, entity.hvac_modes)
+
+    def test_typass_guard_does_not_capture_different_profiles(self) -> None:
+        """Keep the scheduled behaviour when the captured signature differs."""
+        for changed in ("device_type", "anticipation", "min_limit", "max_limit"):
+            with self.subTest(changed=changed):
+                entity, _client = self._typass_atl_zone()
+                if changed == "device_type":
+                    entity._device._type = "electric"
+                elif changed == "anticipation":
+                    entity._device._metadata.pop("anticipation")
+                else:
+                    key = (
+                        "minHeatSetpoint"
+                        if changed == "min_limit"
+                        else "maxHeatSetpoint"
+                    )
+                    entity._device._metadata[key]["permission"] = "rw"
+                rebuilt = HaClimate(entity._device, hass=MagicMock())
+                self.assertTrue(rebuilt._uses_scheduled_local_mode)
+                self.assertEqual(rebuilt.hvac_mode, HVACMode.AUTO)
+
+    def test_typass_frost_and_absence_remain_unchanged(self) -> None:
+        """Keep the old frost and absence interpretation for this profile."""
+        for local_mode in ("STOP", "ANTI_FROST"):
+            with self.subTest(local_mode=local_mode):
+                entity, _client = self._typass_atl_zone(local_mode=local_mode)
+                self.assertEqual(entity.hvac_mode, HVACMode.OFF)
+        entity, _client = self._typass_atl_zone(local_mode="ABSENCE")
+        self.assertEqual(entity.preset_mode, entities_module.PRESET_AWAY)
+
+    def test_non_override_profile_keeps_existing_scheduled_detection(self) -> None:
+        """Only the RF7110 override exception is narrowed by the guard."""
+        entity, _client = self._typass_atl_zone()
+        entity._device._metadata.pop("overrideThermicLevel")
+        rebuilt = HaClimate(entity._device, hass=MagicMock())
+        self.assertTrue(rebuilt._uses_scheduled_local_mode)
+
+    async def test_typass_target_uses_existing_heat_setpoint_path(self) -> None:
+        """Retain the setpoint write used before the RF7110 change."""
+        entity, client = self._typass_atl_zone()
+        self.assertEqual(entity.target_temperature, 19.5)
+        await entity.async_set_temperature(temperature=21.5)
+        client.put_devices_data.assert_awaited_once_with(
+            "20", "10", "heatSetpoint", "21.5"
+        )
+
+    async def test_typass_heat_and_off_use_local_mode(self) -> None:
+        """Preserve the established TYPASS commands on a scheduled zone."""
+        entity, client = self._typass_atl_zone()
+        await entity.async_set_hvac_mode(HVACMode.HEAT)
+        client.put_devices_data.assert_awaited_once_with(
+            "20", "10", "localMode", "NORMAL"
+        )
+        client.put_devices_data.reset_mock()
+        await entity.async_set_hvac_mode(HVACMode.OFF)
+        client.put_devices_data.assert_awaited_once_with(
+            "20", "10", "localMode", "STOP"
+        )
+
     def test_scheduled_zone_exposes_auto_and_reports_live_limits(self) -> None:
         """Map schedule state to AUTO and retain the configured heat limits."""
         entity, _client = self._rf7110_zone()
@@ -1281,6 +1517,20 @@ class LocalModeZoneTests(IsolatedAsyncioTestCase):
             entity._attr_preset_modes,
             [entities_module.PRESET_NONE, entities_module.PRESET_AWAY],
         )
+
+    def test_thermic_override_needs_complete_temperature_override(self) -> None:
+        """A partial pilot-wire profile must not be treated as RF7110 Auto."""
+        for missing in ("overrideSetpoint", "overrideRemainingTime", "OVERRIDE"):
+            with self.subTest(missing=missing):
+                original, _client = self._rf7110_zone()
+                metadata = original._device._metadata
+                if missing == "OVERRIDE":
+                    metadata["useMode"]["enum_values"].remove(missing)
+                else:
+                    metadata.pop(missing)
+                entity = HaClimate(original._device, hass=MagicMock())
+                self.assertFalse(entity._uses_scheduled_local_mode)
+                self.assertNotIn(HVACMode.AUTO, entity.hvac_modes)
 
     def test_scheduled_target_is_available_on_climate_and_sensor(self) -> None:
         """Expose the target on climate and retain its diagnostic sensor."""

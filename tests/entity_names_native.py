@@ -637,6 +637,42 @@ class EntityNameTests(TestCase):
             self.assertTrue(all(value == name for value in matches), key)
         self.assertIn("hygroin", ENTITY_NAMES)
 
+    def test_gateway_attributes_are_translated(self):
+        """Gateway values use camelCase keys, which lose their word separators."""
+        translations = {
+            language: json.loads(
+                (TRANSLATIONS / f"{language}.json").read_text(encoding="utf-8")
+            )["entity"]
+            for language in LANGUAGES
+        }
+        attributes = {
+            "sensor": (
+                "bddStatus",
+                "javaVersion",
+                "libwebsocketsVersion",
+                "LwIPVersion",
+                "MbedTLSVersion",
+                "siteId",
+                "urlMediation",
+                "zigbeeReference",
+                "zigbeeVersionSW",
+            ),
+            "binary_sensor": (
+                "apiMode",
+                "bddEmpty",
+                "passwordEmpty",
+                "pltRegistered",
+                "updateAvailable",
+            ),
+        }
+        for domain, names in attributes.items():
+            for attribute in names:
+                key = attribute.lower()
+                with self.subTest(domain=domain, attribute=attribute):
+                    self.assertIn(key, ENTITY_NAMES)
+                    for translated in translations.values():
+                        self.assertIn(key, translated[domain])
+
     def test_supported_metadata_maps_are_covered(self):
         """Cover every measurement explicitly declared by current device wrappers."""
         tree = ast.parse(
