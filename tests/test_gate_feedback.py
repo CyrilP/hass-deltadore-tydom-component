@@ -8,6 +8,8 @@ from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, MagicMock
 
+from custom_components.deltadore_tydom.tydom.tydom_devices import TydomGate
+
 
 def _load_gate_class():
     """Load HaGate in isolation without importing Home Assistant."""
@@ -102,12 +104,23 @@ class GateFeedbackTests(IsolatedAsyncioTestCase):
 
     async def test_feedback_capable_gate_accepts_a_requested_position(self) -> None:
         """A writable level is forwarded as a cover position request."""
-        set_level = AsyncMock()
-        gate = self._gate(set_level=set_level)
+        client = SimpleNamespace(put_devices_data=AsyncMock())
+        gate = self._gate()
+        gate._device = TydomGate(
+            client,
+            "10_20",
+            "20",
+            "Gate",
+            "gate",
+            "10",
+            {"level": {"permission": "rw", "min": 0, "max": 100, "step": 100}},
+            {"level": 0},
+        )
+        self.assertTrue(gate._device.cover_capabilities.set_position)
 
         await gate.async_set_cover_position(position=100)
 
-        set_level.assert_awaited_once_with(100)
+        client.put_devices_data.assert_awaited_once_with("20", "10", "level", "100")
 
 
 if __name__ == "__main__":
