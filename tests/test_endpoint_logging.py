@@ -161,7 +161,47 @@ class EndpointLoggingTests(IsolatedAsyncioTestCase):
                 devices = await self.handler.parse_devices_data(response, None)
                 self.assertEqual(devices, [])
 
-        self.assertEqual(logger.warning.call_args.args[-1], "skipping entity creation")
+        # Cross the first and tenth warning milestones: this firmware quirk
+        # should stay visible in debug and in the diagnostic counter only.
+        for _ in range(10):
+            devices = await self.handler.parse_devices_data(
+                self._response(error=15), None
+            )
+            self.assertEqual(devices, [])
+
+        logger.warning.assert_not_called()
+        issue = "is a mis-advertised consumption endpoint (thermostat metadata)"
+        self.assertEqual(self.handler._endpoint_issue_counts[(20, 10, issue, None)], 12)
+        debug_issues = [
+            call
+            for call in logger.debug.call_args_list
+            if len(call.args) > 1 and call.args[1] == issue
+        ]
+        self.assertEqual([call.args[-2] for call in debug_issues], list(range(1, 13)))
+        self.assertTrue(
+            all(call.args[-1] == "skipping entity creation" for call in debug_issues)
+        )
+
+    async def test_phantom_skip_does_not_hide_other_endpoint_errors(self) -> None:
+        """The known phantom stays quiet while a real meter error still warns."""
+        handler_module.device_name.update({"10_20": "Consumption 1", "11_20": "TYWATT"})
+        handler_module.device_type.update({"10_20": "conso", "11_20": "conso"})
+        handler_module.device_metadata["10_20"] = {"heatSetpoint": {}}
+        response = [
+            {
+                "id": 20,
+                "endpoints": [
+                    {"id": 10, "error": 15, "data": []},
+                    {"id": 11, "error": 5, "data": []},
+                ],
+            }
+        ]
+
+        await self.handler.parse_devices_data(response, None)
+
+        logger.warning.assert_called_once()
+        self.assertEqual(logger.warning.call_args.args[1], "reported an error")
+        self.assertEqual(logger.warning.call_args.args[-3], 5)
 
     async def test_repeated_empty_heating_endpoint_is_rate_limited(self) -> None:
         """A temporarily silent heating zone must not flood HA warnings."""
