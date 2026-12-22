@@ -112,6 +112,9 @@ _LOCAL_PASSWORD_MAX_MESSAGES = 5
 _LOCAL_PASSWORD_MAX_RESPONSE_BYTES = 64 * 1024
 # Live gateways can take about 45 seconds to start a cdata response.
 _CDATA_POLL_RESPONSE_TIMEOUT = 90.0
+# A file read just after a write can return broken JSON.
+_FILE_READ_ATTEMPTS = 3
+_FILE_READ_RETRY_DELAY = 1.0
 
 # DEBUG ONLY — replaces websocket with a local trace file
 file_mode = False
@@ -1226,6 +1229,27 @@ class TydomClient:
         safe_device_id = quote(str(device_id), safe="")
         await self.get_reply_to_request("DELETE", f"/devices/{safe_device_id}")
 
+    async def has_device(self, device_id: str | int) -> bool:
+        """Return whether a product is in the gateway's current inventory.
+
+        Raise when the list is empty or malformed: it cannot prove that the
+        product is gone.
+        """
+        reply = await self.get_reply_to_request("GET", "/devices/data")
+        devices = reply[0] if reply else None
+        if (
+            not isinstance(devices, list)
+            or not devices
+            or not all(
+                isinstance(device, dict) and device.get("id") is not None
+                for device in devices
+            )
+        ):
+            raise TydomClientApiClientCommunicationError(
+                "TYDOM returned no usable device list for /devices/data"
+            )
+        return any(str(device["id"]) == str(device_id) for device in devices)
+
     async def delete_group(self, group_id: str | int) -> None:
         """Delete one dedicated TYDOM configuration group."""
         safe_group_id = quote(str(group_id), safe="")
@@ -1240,19 +1264,26 @@ class TydomClient:
             )
         return copy.deepcopy(reply[0])
 
+    async def _read_file_document(self, path: str) -> dict[str, object]:
+        """Read a gateway file, again if its content is unreadable."""
+        for _ in range(_FILE_READ_ATTEMPTS - 1):
+            reply = await self.get_reply_to_request("GET", path)
+            try:
+                return self._file_reply_document(reply, path)
+            except TydomClientApiClientCommunicationError as error:
+                LOGGER.debug("%s, reading it again", error)
+            await asyncio.sleep(_FILE_READ_RETRY_DELAY)
+        return self._file_reply_document(
+            await self.get_reply_to_request("GET", path), path
+        )
+
     async def get_config_file_document(self) -> dict[str, object]:
         """Read a fresh complete ``/configs/file`` document."""
-        return self._file_reply_document(
-            await self.get_reply_to_request("GET", "/configs/file"),
-            "/configs/file",
-        )
+        return await self._read_file_document("/configs/file")
 
     async def get_groups_file_document(self) -> dict[str, object]:
         """Read a fresh complete ``/groups/file`` document."""
-        return self._file_reply_document(
-            await self.get_reply_to_request("GET", "/groups/file"),
-            "/groups/file",
-        )
+        return await self._read_file_document("/groups/file")
 
     async def post_config_file_document(self, document: dict[str, object]) -> None:
         """Replace the gateway configuration document with a validated snapshot."""
