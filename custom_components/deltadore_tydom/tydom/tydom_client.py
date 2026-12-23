@@ -201,11 +201,14 @@ class TydomClient:
         # for the lifetime of this client.
         self._device_discovery_endpoint = "/devices/install"
 
-    def update_config(self, zone_home: str, zone_away: str, zone_night: str):
-        """Update zones configuration."""
+    def update_config(
+        self, zone_home: str, zone_away: str, zone_night: str, alarm_pin: str
+    ):
+        """Update zones and alarm PIN configuration."""
         self._zone_home = zone_home
         self._zone_away = zone_away
         self._zone_night = zone_night
+        self._alarm_pin = alarm_pin
 
     @staticmethod
     async def async_get_credentials(

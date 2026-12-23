@@ -2052,13 +2052,16 @@ class Hub:
             TydomDevice: self._create_generic_device,
         }
 
-    def update_config(self, refresh_interval, zone_home, zone_away, zone_night):
-        """Update zone configuration."""
-        self._tydom_client.update_config(zone_home, zone_away, zone_night)
+    def update_config(
+        self, refresh_interval, zone_home, zone_away, zone_night, alarm_pin
+    ):
+        """Update refresh interval, zone and alarm PIN configuration."""
+        self._tydom_client.update_config(zone_home, zone_away, zone_night, alarm_pin)
         self._refresh_interval = int(refresh_interval) * 60
         self._zone_home = zone_home
         self._zone_away = zone_away
         self._zone_night = zone_night
+        self._pin = alarm_pin
 
     @property
     def hub_id(self) -> str:
