@@ -1048,7 +1048,7 @@ class TydomClient:
         transaction_id, request = self._message_handler.prepare_request(
             method, url, body, headers
         )
-        await self.send_bytes(request)
+        await self.send_bytes(self._cmd_prefix + request)
 
         return transaction_id
 
@@ -1089,7 +1089,13 @@ class TydomClient:
         )
 
         try:
-            await self.send_bytes(request)
+            await self.send_bytes(self._cmd_prefix + request)
+            LOGGER.debug(
+                "Sent request to Tydom (%s %s, transaction_id: %s)",
+                method,
+                safe_url,
+                transaction_id,
+            )
         except Exception as e:
             LOGGER.error(
                 "Failed to send request %s %s: %s",

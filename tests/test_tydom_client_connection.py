@@ -317,6 +317,102 @@ class TestLocalPasswordPairing(IsolatedAsyncioTestCase):
         connection.close.assert_awaited_once()
 
 
+class TestHistoricCdataRequest(IsolatedAsyncioTestCase):
+    """Exercise request framing for streamed historical data."""
+
+    async def test_successful_request_send_is_logged_without_query_secrets(
+        self,
+    ) -> None:
+        """The send is visible in debug logs while sensitive query values stay redacted."""
+        client = TydomClient(None, "test", "001122334455", "password", host="local")
+        request_event: asyncio.Event | None = None
+
+        def prepare_request(*_args, **kwargs):
+            nonlocal request_event
+            request_event = kwargs["reply_event"]
+            return "123456", b"request"
+
+        async def send_request(_request: bytes) -> None:
+            assert request_event is not None
+            request_event.set()
+
+        client._message_handler.prepare_request = MagicMock(side_effect=prepare_request)
+        client._message_handler.get_reply_error.return_value = None
+        client._message_handler.get_reply.return_value = {
+            "done": True,
+            "events": [],
+        }
+        client.send_bytes = AsyncMock(side_effect=send_request)
+        logger.reset_mock()
+        url = "/configs/gateway/password?password=do-not-log"
+
+        with patch.object(client_module.async_timeout, "timeout", _no_timeout):
+            result = await client.get_reply_to_request("GET", url, timeout=1.0)
+
+        self.assertEqual(result, [])
+        logger.debug.assert_any_call(
+            "Sent request to Tydom (%s %s, transaction_id: %s)",
+            "GET",
+            sanitize_log_message(url),
+            "123456",
+        )
+        self.assertNotIn("do-not-log", repr(logger.mock_calls))
+
+
+class TestTrackedRequestFraming(IsolatedAsyncioTestCase):
+    """Apply the same relay prefix as other TYDOM WebSocket requests."""
+
+    async def test_untracked_requests_use_exactly_one_cloud_prefix(self) -> None:
+        """Cloud requests have one relay prefix; local requests have none."""
+        from test_protocol_responses import MessageHandler
+
+        for host, prefix in (("local", b""), ("mediation.tydom.com", b"\x02")):
+            with self.subTest(host=host):
+                client = TydomClient(
+                    None, "test", "001122334455", "password", host=host
+                )
+                client._message_handler = MessageHandler(client, prefix)
+                client.send_bytes = AsyncMock()
+                await client.send_request("GET", "/configs/file")
+                frame = client.send_bytes.await_args.args[0]
+                self.assertTrue(
+                    frame.startswith(prefix + b"GET /configs/file HTTP/1.1\r\n")
+                )
+                self.assertEqual(frame.count(b"\x02"), len(prefix))
+
+    async def test_history_requests_use_exactly_one_cloud_prefix(self) -> None:
+        """The actual OPEN_ISSUES request includes the mediation envelope."""
+        from test_protocol_responses import MessageHandler
+
+        for host, prefix in (("local", b""), ("mediation.tydom.com", b"\x02")):
+            with self.subTest(host=host):
+                client = TydomClient(
+                    None, "test", "001122334455", "password", host=host
+                )
+                handler = MessageHandler(client, prefix)
+                client._message_handler = handler
+                handler.get_reply = MagicMock(return_value={"done": True, "events": []})
+                handler.get_reply_error = MagicMock(return_value=None)
+
+                async def respond(_frame):
+                    for event in handler._end_reply_events.values():
+                        event.set()
+
+                client.send_bytes = AsyncMock(side_effect=respond)
+                with patch.object(client_module.async_timeout, "timeout", _no_timeout):
+                    self.assertEqual(
+                        await client.get_historic_cdata("20", "10", "OPEN_ISSUES"), []
+                    )
+                frame = client.send_bytes.await_args.args[0]
+                self.assertTrue(
+                    frame.startswith(
+                        prefix
+                        + b"GET /devices/20/endpoints/10/cdata?name=histo&type=OPEN_ISSUES"
+                    )
+                )
+                self.assertEqual(frame.count(b"\x02"), len(prefix))
+
+
 class TestManagedConnection(IsolatedAsyncioTestCase):
     """Exercise connection candidate cleanup and reconnect serialisation."""
 
