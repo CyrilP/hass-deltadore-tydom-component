@@ -1212,6 +1212,88 @@ def _get_local_association_hub(tydom_hub):
     return tydom_hub
 
 
+async def _write_product_configuration(
+    tydom_client,
+    *,
+    config: dict[str, object],
+    updated_config: dict[str, object],
+    groups: dict[str, object],
+    updated_groups: dict[str, object] | None,
+    delete_device_id: str | None = None,
+) -> None:
+    """Write both gateway files, then delete the radio product if requested.
+
+    A request that raises may still have been applied, because only its reply
+    may be lost. On failure, restore every file that was written, not only the
+    acknowledged ones, so the official app keeps a coherent view.
+    """
+    files = [
+        (
+            "/configs/file",
+            tydom_client.get_config_file_document,
+            tydom_client.post_config_file_document,
+            config,
+            updated_config,
+        )
+    ]
+    if updated_groups is not None:
+        files.append(
+            (
+                "/groups/file",
+                tydom_client.get_groups_file_document,
+                tydom_client.post_groups_file_document,
+                groups,
+                updated_groups,
+            )
+        )
+    attempted = []
+    acknowledged = set()
+    try:
+        for file in files:
+            path, _, write, _, updated = file
+            attempted.append(file)
+            await write(updated)
+            acknowledged.add(path)
+        if delete_device_id is not None:
+            await _delete_radio_product(tydom_client, delete_device_id)
+    except Exception:
+        for path, read, write, original, updated in reversed(attempted):
+            try:
+                # Without an acknowledgement, the file may hold a newer change
+                # made by someone else: only undo what this call wrote.
+                if path not in acknowledged and await read() != updated:
+                    LOGGER.warning("%s does not hold the failed change", path)
+                    continue
+                await write(original)
+                if path not in acknowledged:
+                    # Reading a file also updates the products known to Home
+                    # Assistant: replace the undone version read just above.
+                    await read()
+            except Exception:
+                LOGGER.exception("Unable to restore %s after a failed change", path)
+        raise
+
+
+async def _delete_radio_product(tydom_client, device_id: str) -> None:
+    """Delete a radio product, accepting a lost reply once it is gone.
+
+    Restoring the files of a deleted product would leave a phantom product.
+    When the gateway cannot tell, report the failure: a product whose files
+    are restored can be removed again, one without configuration cannot.
+    """
+    try:
+        await tydom_client.delete_device(device_id)
+    except Exception:
+        try:
+            still_paired = await tydom_client.has_device(device_id)
+        except Exception:
+            LOGGER.exception("Unable to check whether the product was deleted")
+            still_paired = True
+        if still_paired:
+            raise
+        LOGGER.warning("The product was deleted although the request failed")
+
+
 async def remove_product_association(device) -> None:
     """Remove a product cleanly from the TYDOM gateway.
 
@@ -1363,21 +1445,15 @@ async def remove_product_association(device) -> None:
                         if member is not device_membership
                     ]
 
-            config_updated = False
-            try:
-                await tydom_client.post_config_file_document(updated_config)
-                config_updated = True
-                if association_group_id is not None:
-                    await tydom_client.post_groups_file_document(updated_groups)
-            except Exception:
-                if config_updated:
-                    try:
-                        await tydom_client.post_config_file_document(config)
-                    except Exception:
-                        LOGGER.exception(
-                            "Unable to restore /configs/file after failed button removal"
-                        )
-                raise
+            await _write_product_configuration(
+                tydom_client,
+                config=config,
+                updated_config=updated_config,
+                groups=groups,
+                updated_groups=(
+                    updated_groups if association_group_id is not None else None
+                ),
+            )
             return
 
     if association_group_id is None:
@@ -1447,28 +1523,14 @@ async def remove_product_association(device) -> None:
                 )
             ]
 
-        config_updated = False
-        groups_updated = False
-        await tydom_client.post_config_file_document(updated_config)
-        config_updated = True
-        try:
-            await tydom_client.post_groups_file_document(updated_groups)
-            groups_updated = True
-            await tydom_client.delete_device(device_id)
-        except Exception:
-            if groups_updated:
-                try:
-                    await tydom_client.post_groups_file_document(groups)
-                except Exception:
-                    LOGGER.exception(
-                        "Unable to restore /groups/file after failed removal"
-                    )
-            try:
-                if config_updated:
-                    await tydom_client.post_config_file_document(config)
-            except Exception:
-                LOGGER.exception("Unable to restore /configs/file after failed removal")
-            raise
+        await _write_product_configuration(
+            tydom_client,
+            config=config,
+            updated_config=updated_config,
+            groups=groups,
+            updated_groups=updated_groups,
+            delete_device_id=device_id,
+        )
         return
 
     group_id = str(association_group_id)
@@ -1529,28 +1591,15 @@ async def remove_product_association(device) -> None:
     ]
 
     # Nothing is deleted from the radio until the two source-of-truth files
-    # have both been accepted.  If the second write or the radio DELETE fails,
-    # restore the original documents so the official app keeps a coherent view.
-    config_updated = False
-    groups_updated = False
-    try:
-        await tydom_client.post_config_file_document(updated_config)
-        config_updated = True
-        await tydom_client.post_groups_file_document(updated_groups)
-        groups_updated = True
-        await tydom_client.delete_device(device_id)
-    except Exception:
-        if groups_updated:
-            try:
-                await tydom_client.post_groups_file_document(groups)
-            except Exception:
-                LOGGER.exception("Unable to restore /groups/file after failed removal")
-        if config_updated:
-            try:
-                await tydom_client.post_config_file_document(config)
-            except Exception:
-                LOGGER.exception("Unable to restore /configs/file after failed removal")
-        raise
+    # have both been accepted.
+    await _write_product_configuration(
+        tydom_client,
+        config=config,
+        updated_config=updated_config,
+        groups=groups,
+        updated_groups=updated_groups,
+        delete_device_id=device_id,
+    )
 
 
 def _next_groupable_product_name(
@@ -1775,20 +1824,13 @@ async def configure_groupable_product(
         device_membership.setdefault("endpoints", []).append({"id": int(endpoint_id)})
         name = str(related_group.get("name") or name)
 
-    config_updated = False
-    try:
-        await post_config(updated_config)
-        config_updated = True
-        await post_groups(updated_groups)
-    except Exception:
-        if config_updated:
-            try:
-                await post_config(config)
-            except Exception:
-                LOGGER.exception(
-                    "Unable to restore /configs/file after pairing failure"
-                )
-        raise
+    await _write_product_configuration(
+        tydom_client,
+        config=config,
+        updated_config=updated_config,
+        groups=groups,
+        updated_groups=updated_groups,
+    )
     return name
 
 

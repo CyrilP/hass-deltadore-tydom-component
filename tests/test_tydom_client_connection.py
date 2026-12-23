@@ -446,6 +446,32 @@ class TestManagedConnection(IsolatedAsyncioTestCase):
             "DELETE", "/devices/device%2F1"
         )
 
+    async def test_has_device_reads_the_current_inventory(self) -> None:
+        """A product is looked up in a fresh list, never guessed without one."""
+        client = self._client()
+        client.get_reply_to_request = AsyncMock(
+            return_value=[[{"id": 42, "endpoints": []}]]
+        )
+
+        self.assertTrue(await client.has_device("42"))
+        self.assertFalse(await client.has_device("43"))
+        client.get_reply_to_request.assert_awaited_with("GET", "/devices/data")
+
+        for reply in (
+            None,
+            [],
+            [b"<html>"],
+            [[]],
+            [[{}]],
+            [[{"error": 1}]],
+            [[None]],
+            [[{"id": 43}, {}]],
+        ):
+            with self.subTest(reply=reply):
+                client.get_reply_to_request.return_value = reply
+                with self.assertRaises(TydomClientApiClientCommunicationError):
+                    await client.has_device("42")
+
     async def test_delete_group_uses_group_route(self) -> None:
         """Related-endpoints groups use their dedicated group resource."""
         client = self._client()
@@ -456,6 +482,47 @@ class TestManagedConnection(IsolatedAsyncioTestCase):
         client.get_reply_to_request.assert_awaited_once_with(
             "DELETE", "/groups/group%2F1"
         )
+
+    async def test_unreadable_file_is_read_again(self) -> None:
+        """A gateway can return broken JSON just after a file was written."""
+        document = {"endpoints": [], "groups": []}
+        broken = [b'{"endpoints": [']
+        for method, path in (
+            ("get_config_file_document", "/configs/file"),
+            ("get_groups_file_document", "/groups/file"),
+        ):
+            with (
+                self.subTest(path=path),
+                patch.object(client_module.asyncio, "sleep", AsyncMock()) as sleep,
+            ):
+                client = self._client()
+                client.get_reply_to_request = AsyncMock(
+                    side_effect=[broken, broken, [document]]
+                )
+
+                self.assertEqual(await getattr(client, method)(), document)
+                self.assertEqual(
+                    client.get_reply_to_request.await_args_list,
+                    [call("GET", path)] * 3,
+                )
+                self.assertEqual(sleep.await_count, 2)
+
+                client.get_reply_to_request = AsyncMock(return_value=broken)
+                with self.assertRaises(TydomClientApiClientCommunicationError):
+                    await getattr(client, method)()
+                self.assertEqual(client.get_reply_to_request.await_count, 3)
+
+    async def test_lost_file_reply_is_not_retried(self) -> None:
+        """A timeout has already waited long enough."""
+        client = self._client()
+        client.get_reply_to_request = AsyncMock(
+            side_effect=TydomClientApiClientCommunicationError("timeout")
+        )
+
+        with self.assertRaises(TydomClientApiClientCommunicationError):
+            await client.get_config_file_document()
+
+        client.get_reply_to_request.assert_awaited_once()
 
     async def test_file_document_requests_preserve_the_complete_json(self) -> None:
         """Dedicated-group removal reads and writes complete gateway files."""
