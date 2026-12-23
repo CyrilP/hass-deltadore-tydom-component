@@ -1506,6 +1506,10 @@ class MessageHandler:
         if not isinstance(parsed, dict):
             LOGGER.warning("Ignoring malformed /configs/file response: %s", parsed)
             return []
+        if "endpoints" not in parsed:
+            # The reply to a write only holds the file name and its version.
+            # Reading it as the file would forget every known product.
+            return []
         self._config_file_data = copy.deepcopy(parsed)
 
         # /configs/file is a complete snapshot for one gateway. Keep the

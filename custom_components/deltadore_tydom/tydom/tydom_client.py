@@ -1260,6 +1260,11 @@ class TydomClient:
     async def post_config_file_document(self, document: dict[str, object]) -> None:
         """Replace the gateway configuration document with a validated snapshot."""
         await self.get_reply_to_request("POST", "/configs/file", body=document)
+        # The reply does not hold the file: update the known products from what
+        # was written, without waiting for the next read.
+        await self._message_handler.parse_response(
+            json.dumps(document).encode(), "/configs/file", "application/json", None
+        )
 
     async def post_groups_file_document(self, document: dict[str, object]) -> None:
         """Replace the gateway group-membership document with a validated snapshot."""
