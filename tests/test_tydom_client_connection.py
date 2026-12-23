@@ -460,6 +460,7 @@ class TestManagedConnection(IsolatedAsyncioTestCase):
     async def test_file_document_requests_preserve_the_complete_json(self) -> None:
         """Dedicated-group removal reads and writes complete gateway files."""
         client = self._client()
+        client._message_handler.parse_response = AsyncMock()
         config = {"endpoints": [], "groups": []}
         groups = {"groups": []}
         client.get_reply_to_request = AsyncMock(
