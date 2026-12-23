@@ -323,6 +323,7 @@ _configured_endpoint_data_by_gateway: dict[str, dict[str, dict[str, Any]]] = {}
 _removed_configured_radio_endpoint_uids_by_gateway: dict[str, set[str]] = {}
 groups_file_data: dict[str, Any] | None = None
 
+_REQUIRED_ENDPOINT_KEYS = {"id_endpoint", "id_device", "name", "last_usage"}
 SUPPORTED_CONTROL_GROUP_USAGES = {"awning", "light", "plug", "shutter"}
 TOTAL_GROUP_NAMES = {
     "awning": "All awnings",
@@ -637,6 +638,8 @@ class MessageHandler:
         # 200 before streaming the data and the EOR marker.
         self._cdata_get_transactions: set[str] = set()
         self._reply_errors: dict[str, str] = {}
+        # Sent /configs/file documents, applied when their write is accepted.
+        self._config_writes: dict[str, bytes] = {}
         self._alarm_command_waiters: dict[
             tuple[str, str, str], list[asyncio.Future[dict[str, Any]]]
         ] = {}
@@ -730,6 +733,7 @@ class MessageHandler:
         # Remove from end_reply_events
         self._end_reply_events.pop(transaction_id, None)
         self._cdata_get_transactions.discard(transaction_id)
+        self._config_writes.pop(transaction_id, None)
         LOGGER.debug("Removed pending reply for transaction_id: %s", transaction_id)
 
     def get_reply_error(self, transaction_id: str) -> str | None:
@@ -893,6 +897,15 @@ class MessageHandler:
                         event.set()
                 return None
 
+            if uri_origin == "/configs/file" and transaction_id in self._config_writes:
+                # The reply does not hold the file, which is now what was sent.
+                await self.parse_response(
+                    self._config_writes.pop(transaction_id),
+                    uri_origin,
+                    "application/json",
+                    transaction_id,
+                )
+
             if status is not None and not parsed_message.body:
                 # Successful GET/PUT requests can be acknowledged with an empty
                 # body while the updated state arrives in a separate push. This
@@ -1015,6 +1028,8 @@ class MessageHandler:
 
         if reply_event:
             self._end_reply_events[transaction_id] = reply_event
+            if method == "POST" and url == "/configs/file":
+                self._config_writes[transaction_id] = cast(bytes, body)
             if method.upper() == "GET" and "/cdata" in url.split("?", 1)[0]:
                 self._cdata_get_transactions.add(transaction_id)
 
@@ -1506,6 +1521,10 @@ class MessageHandler:
         if not isinstance(parsed, dict):
             LOGGER.warning("Ignoring malformed /configs/file response: %s", parsed)
             return []
+        if not isinstance(parsed.get("endpoints"), list):
+            # The reply to a write only holds the file name and its version.
+            # Reading it as the file would forget every known product.
+            return []
         self._config_file_data = copy.deepcopy(parsed)
 
         # /configs/file is a complete snapshot for one gateway. Keep the
@@ -1552,6 +1571,9 @@ class MessageHandler:
 
         _configured_endpoint_data_by_gateway[self._gateway_id] = current_endpoint_data
         for i in parsed["endpoints"]:
+            if not isinstance(i, dict) or not i.keys() >= _REQUIRED_ENDPOINT_KEYS:
+                LOGGER.warning("Ignoring an incomplete /configs/file endpoint")
+                continue
             device_unique_id = str(i["id_endpoint"]) + "_" + str(i["id_device"])
 
             LOGGER.debug(
