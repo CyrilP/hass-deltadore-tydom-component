@@ -2935,11 +2935,11 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         # a pilot-wire trait, not an AC mode enum. Real thermostats expose a
         # setpoint and never carry the thermicLevel order register, so they
         # keep their previous behaviour intact.
-        metadata = self._device._metadata
+        metadata = self._device._metadata or {}
         setpoint_attributes = ("setpoint", "heatSetpoint", "coolSetpoint")
         if not self._device.uses_area_local_mode:
             setpoint_attributes += ("heatingSetpoint",)
-        has_setpoint_meta = metadata is not None and any(
+        has_setpoint_meta = any(
             attr in metadata and ("min" in metadata[attr] or "max" in metadata[attr])
             for attr in setpoint_attributes
         )
@@ -3105,6 +3105,22 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         heat_setpoint_meta = (metadata or {}).get("heatSetpoint")
         override_setpoint_meta = (metadata or {}).get("overrideSetpoint")
         override_time_meta = (metadata or {}).get("overrideRemainingTime")
+        # A TYPASS ATL boiler can report the same override registers as an
+        # RF7110.  On the captured TYPASS profile, anticipation is writable
+        # and both heat limits are read-only. Keep its established local-mode
+        # behaviour instead of treating its SCHED state as the RF7110 Auto.
+        anticipation_meta = (metadata or {}).get("anticipation")
+        min_heat_meta = (metadata or {}).get("minHeatSetpoint")
+        max_heat_meta = (metadata or {}).get("maxHeatSetpoint")
+        typass_local_mode_profile = (
+            self._device.device_type == "boiler"
+            and isinstance(anticipation_meta, dict)
+            and "w" in anticipation_meta.get("permission", "")
+            and all(
+                isinstance(item, dict) and item.get("permission") == "r"
+                for item in (min_heat_meta, max_heat_meta)
+            )
+        )
         self._uses_scheduled_local_mode = (
             self._uses_local_mode
             and not self._is_area_controlled
@@ -3116,7 +3132,8 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
             and (
                 "overrideThermicLevel" not in (metadata or {})
                 or (
-                    "OVERRIDE" in use_mode_values
+                    not typass_local_mode_profile
+                    and "OVERRIDE" in use_mode_values
                     and isinstance(override_setpoint_meta, dict)
                     and "w" in override_setpoint_meta.get("permission", "")
                     and isinstance(override_time_meta, dict)
@@ -3347,12 +3364,12 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         if not hasattr(self, "_command_tracker"):
             self._command_tracker = ClimateCommandTracker(self._notify_command_entities)
             self._command_listeners: set[Callable[[], None]] = set()
-            self._command_display_target = self.target_temperature
+            self._command_display_target = self.native_target_temperature
         return self._command_tracker
 
     def _notify_command_entities(self) -> None:
         """Render target changes; keep mode/preset tracking on the diagnostic."""
-        target = self.target_temperature
+        target = self.native_target_temperature
         target_changed = target != self._command_display_target
         self._command_display_target = target
         # A tracking-only write republishes the old mode/preset and resets the
@@ -3434,7 +3451,7 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         tracker = self._get_command_tracker()
         # This real feedback will be published below. Avoid another climate
         # write from the tracker's confirmation notification.
-        self._command_display_target = self.target_temperature
+        self._command_display_target = self.native_target_temperature
         tracker.confirm(
             {
                 "hvac_mode": self.hvac_mode,
@@ -3542,7 +3559,7 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         return self._enrich_device_info(infos)
 
     @property
-    def temperature_unit(self) -> str:
+    def native_temperature_unit(self) -> str:
         """Return the unit of temperature measurement for the system."""
         return UnitOfTemperature.CELSIUS
 
@@ -3725,7 +3742,7 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         if thermic_level == "STOP" or authorization == "STOP":
             return HVACAction.OFF
 
-        current = self.current_temperature
+        current = self.native_current_temperature
         target = self.reported_target_temperature
         if authorization == "COOLING":
             if current is not None and target is not None:
@@ -3738,7 +3755,7 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         return None
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the current temperature."""
         if self._device.is_area_trv:
             for attribute in ("regTemperature", "devTemperature"):
@@ -3775,7 +3792,7 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
         return None
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Show the requested target until confirmed, failed or timed out."""
         if self._device.general_control_lock is not None:
             return self.reported_target_temperature
@@ -4322,6 +4339,14 @@ class HaClimate(RestoreEntity, ClimateEntity, HAEntity):
             LOGGER.error("Invalid fan mode requested: %s", fan_mode)
             return
         await self._device.set_fan_speed(speed)
+
+    # Home Assistant versions before 2026.11 read the legacy properties.
+    # Newer versions supply compatibility descriptors themselves, and must
+    # not see those deprecated names overridden by the integration.
+    if not hasattr(ClimateEntity, "native_temperature_unit"):
+        temperature_unit = native_temperature_unit
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
 
 
 class ClimateCommandPendingSensor(BinarySensorBase):

@@ -184,7 +184,7 @@ Field | Required | Description
 -- | -- | --
 Host | Yes | Local TYDOM hostname or IP address, or `mediation.tydom.com` for a cloud connection.
 MAC address | Yes | The gateway MAC address as 12 hexadecimal characters without separators.
-Delta Dore email and password | Cloud mode | Credentials for the Delta Dore account containing the gateway. These are used to retrieve its gateway password.
+Delta Dore email and password | Cloud mode | Credentials for the Delta Dore account containing the gateway. These are used to retrieve its gateway password; the account password is not stored. After a Delta Dore password change, use **Reconfigure** on the integration to enter it again.
 TYDOM password | Manual mode | The gateway password, which is different from the ordinary Delta Dore account password.
 Refresh interval | Yes | Periodic refresh interval from 1 to 1,440 minutes; the default is 30 minutes. Push events remain active between refreshes.
 Home, Away and Night zones | No | Comma-separated TYXAL zone IDs from 0 to 8, for example `1,2,4`. Each field defines the zones armed by that Home Assistant alarm mode.

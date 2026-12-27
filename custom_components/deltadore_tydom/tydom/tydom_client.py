@@ -201,11 +201,14 @@ class TydomClient:
         # for the lifetime of this client.
         self._device_discovery_endpoint = "/devices/install"
 
-    def update_config(self, zone_home: str, zone_away: str, zone_night: str):
-        """Update zones configuration."""
+    def update_config(
+        self, zone_home: str, zone_away: str, zone_night: str, alarm_pin: str
+    ):
+        """Update zones and alarm PIN configuration."""
         self._zone_home = zone_home
         self._zone_away = zone_away
         self._zone_night = zone_night
+        self._alarm_pin = alarm_pin
 
     @staticmethod
     async def async_get_credentials(
@@ -260,6 +263,13 @@ class TydomClient:
 
                 json_response = await response.json()
                 response.close()
+                if (
+                    response.status in (400, 401)
+                    and "access_token" not in json_response
+                ):
+                    raise TydomClientApiClientAuthenticationError(
+                        "Delta Dore account credentials rejected"
+                    )
                 access_token = json_response["access_token"]
 
                 response = await session.request(
@@ -290,6 +300,8 @@ class TydomClient:
                 raise TydomClientApiClientAuthenticationError(
                     "Tydom credentials not found"
                 )
+        except TydomClientApiClientAuthenticationError:
+            raise
         except TimeoutError as exception:
             raise TydomClientApiClientCommunicationError(
                 "Timeout error fetching information",
@@ -696,8 +708,10 @@ class TydomClient:
         await self.get_groups()
         if self._shutting_down:
             return
-        await self.get_devices_meta()
-        await self.get_devices_cmeta()
+        # The cache records requests, not replies: a reply may have been lost
+        # with the previous socket.
+        await self.get_devices_meta(force_refresh=True)
+        await self.get_devices_cmeta(force_refresh=True)
         await self.get_devices_data()
         await self.get_areas_data()
         await self.get_home_climate_data()
@@ -789,6 +803,45 @@ class TydomClient:
             self._reconnect_attempts = 0
             await self._wait_or_shutdown(60)
             return False
+
+    async def async_check_connection_health(self) -> None:
+        """Reconnect an unhealthy socket independently of the message reader."""
+        if self._shutting_down or file_mode:
+            return
+
+        connection = self._connection
+        if connection is None or not self._connection_ready:
+            # Another task may already be reconnecting. The connection lock
+            # shares its result, and also lets this watchdog retry if the reader
+            # is still stuck after a failed connection attempt.
+            await self._reconnect_with_backoff()
+            return
+
+        if not connection.closed and self.pending_pings <= 5:
+            return
+
+        LOGGER.warning(
+            "Reconnecting Tydom client (reason: %s)",
+            "websocket closed"
+            if connection.closed
+            else f"{self.pending_pings} pending pings (watchdog)",
+        )
+        # There is no await between checking the socket and marking it unusable,
+        # so a concurrent reader or sender cannot replace it in between.
+        self._connection_ready = False
+        await self._reconnect_with_backoff()
+
+    async def async_watch_connection(self) -> None:
+        """Check socket health even when receiving messages is stalled."""
+        if file_mode:
+            return
+        while not await self._wait_or_shutdown(30):
+            try:
+                await self.async_check_connection_health()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                LOGGER.exception("Tydom connection watchdog failed; retrying")
 
     async def consume_messages(self) -> list["TydomDevice"] | None:
         """Read and parse incoming messages."""

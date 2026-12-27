@@ -56,6 +56,11 @@ def _factory():
         for node in hub.body
         if isinstance(node, ast.AsyncFunctionDef) and node.name == "setup"
     )
+    ping = next(
+        node
+        for node in hub.body
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "ping"
+    )
     # The isolated runtime does not need Home Assistant type annotations.
     method.args.args[1].annotation = None
     setup.args.args[1].annotation = None
@@ -65,7 +70,7 @@ def _factory():
                 name="HubFactory",
                 bases=[],
                 keywords=[],
-                body=[method, setup],
+                body=[method, setup, ping],
                 decorator_list=[],
             )
         ],
@@ -159,6 +164,68 @@ class HubHvacCompatibilityTests(IsolatedAsyncioTestCase):
         self.hub._add_discovered_entities.assert_called_once_with(
             ["new-climate-diagnostic"]
         )
+
+    async def test_listener_recovers_after_unexpected_update_error(self):
+        """One group update failure must not permanently stop gateway messages."""
+        self.hub._shutting_down = False
+        self.hub.ready = lambda: True
+        self.hub._validate_data_consistency = AsyncMock()
+        self.hub._interruptible_sleep = AsyncMock()
+        self.hub._tydom_client = MagicMock()
+        self.hub._refresh_group_members = MagicMock(side_effect=RuntimeError("failure"))
+        calls = 0
+
+        async def consume():
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return []
+            self.hub._shutting_down = True
+            return None
+
+        self.hub._tydom_client.consume_messages = consume
+        await self.hub.setup(None)
+        self.assertEqual(calls, 2)
+        self.hub._interruptible_sleep.assert_awaited_once_with(5)
+
+    async def test_listener_does_not_swallow_cancellation(self):
+        """Reload and shutdown must still be able to cancel the listener."""
+        self.hub._shutting_down = False
+        self.hub.ready = lambda: True
+        self.hub._validate_data_consistency = AsyncMock()
+        self.hub._tydom_client = MagicMock()
+        self.hub._tydom_client.consume_messages = AsyncMock(
+            side_effect=asyncio.CancelledError
+        )
+        with self.assertRaises(asyncio.CancelledError):
+            await self.hub.setup(None)
+
+    async def test_ping_task_continues_after_send_failure(self):
+        """A transient socket error must not permanently stop future pings."""
+        self.hub._shutting_down = False
+        self.hub._interruptible_sleep = AsyncMock()
+        self.hub._tydom_client = MagicMock()
+        calls = 0
+
+        async def ping():
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise RuntimeError("connection lost")
+            self.hub._shutting_down = True
+
+        self.hub._tydom_client.ping = ping
+        await self.hub.ping()
+        self.assertEqual(calls, 2)
+        self.assertEqual(self.hub._interruptible_sleep.await_count, 2)
+
+    async def test_ping_task_does_not_swallow_cancellation(self):
+        """Stopping the integration must still be able to cancel the ping."""
+        self.hub._shutting_down = False
+        self.hub._tydom_client = MagicMock()
+        self.hub._tydom_client.ping = AsyncMock(side_effect=asyncio.CancelledError)
+        with self.assertRaises(asyncio.CancelledError):
+            await self.hub.ping()
 
     async def test_typass_climate_does_not_gain_generic_primary(self):
         """Existing boiler devices retain their established entity set."""
