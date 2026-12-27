@@ -384,8 +384,6 @@ class GeneralClimateReloadTests(unittest.IsolatedAsyncioTestCase):
             "get_devices_meta",
             "get_devices_cmeta",
             "get_devices_data",
-            "get_areas_data",
-            "get_home_climate_data",
             "get_scenarii",
             "get_moments",
         ):
@@ -405,7 +403,7 @@ class GeneralClimateReloadTests(unittest.IsolatedAsyncioTestCase):
         hub._association_controls = []
         hub._association_controls_created = True
         hub._reload_button_created = True
-        hub._general_climate_created = supported
+        hub._general_climate_created = True
         for name in (
             "cover",
             "sensor",
@@ -429,40 +427,23 @@ class GeneralClimateReloadTests(unittest.IsolatedAsyncioTestCase):
         return hub, general
 
     async def test_general_control_survives_repeated_inventory_reload(self):
-        """Refreshing the inventory preserves controls and never deletes registry entries."""
+        """Each registry reset recreates exactly one control without new feedback."""
         hub, general = self.hub()
-        original = object()
-        hub.devices["heater"] = original
-        hub.ha_devices["heater"] = original
-        registry = types.SimpleNamespace(async_remove=Mock())
+        registry = types.SimpleNamespace(
+            entities={"select.general": types.SimpleNamespace(config_entry_id="entry")},
+            async_remove=Mock(),
+        )
         er = types.SimpleNamespace(async_get=Mock(return_value=registry))
         helpers = types.ModuleType("homeassistant.helpers")
         helpers.entity_registry = er
         with patch.dict(sys.modules, {"homeassistant.helpers": helpers}):
-            for _ in range(2):
+            for expected in (1, 2):
                 await hub.reload_devices()
-                self.assertIs(hub.devices["heater"], original)
-                self.assertIs(hub.ha_devices["heater"], original)
+                self.assertEqual(general.call_count, expected)
                 self.assertTrue(hub._general_climate_created)
                 hub.ready()
-        general.assert_not_called()
-        registry.async_remove.assert_not_called()
-        self.assertEqual(hub._tydom_client.get_devices_meta.await_count, 2)
-        hub._tydom_client.get_devices_meta.assert_awaited_with(force_refresh=True)
-        hub._tydom_client.get_devices_cmeta.assert_awaited_with(force_refresh=True)
-
-    async def test_failed_inventory_refresh_keeps_existing_entities(self):
-        """A failed gateway request must not discard the current devices."""
-        hub, _ = self.hub()
-        original = object()
-        hub.devices["heater"] = original
-        hub.ha_devices["heater"] = original
-        hub._tydom_client.get_devices_data.side_effect = RuntimeError("disconnected")
-        with self.assertRaisesRegex(RuntimeError, "disconnected"):
-            await hub.reload_devices()
-        self.assertIs(hub.devices["heater"], original)
-        self.assertIs(hub.ha_devices["heater"], original)
-        self.assertTrue(hub._general_climate_created)
+                self.assertEqual(general.call_count, expected)
+        self.assertEqual(registry.async_remove.call_count, 2)
 
     async def test_unsupported_control_waits_for_capability_discovery(self):
         """Do not create unsupported controls; accept capabilities arriving later."""

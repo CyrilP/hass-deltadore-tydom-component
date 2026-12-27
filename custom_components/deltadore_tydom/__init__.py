@@ -31,6 +31,7 @@ from .device_removal import can_remove_device
 from .entity_profile import EntityProfile
 from .ha_entities import ASSOCIATION_COMMAND, IDENTIFY_COMMAND, start_command
 from .hub import (
+    remove_product_association,
     start_product_association,
 )
 from .schedule import async_register_schedule_service
@@ -212,9 +213,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                 "Set confirm: true to remove the product from the TYDOM gateway"
             )
         device = get_tydom_device_from_target(call)
-        tydom_hub = get_target_hub(call)
         try:
-            await tydom_hub._remove_product_association_and_reload(device)
+            await remove_product_association(device)
         except ValueError as err:
             raise HomeAssistantError(str(err)) from err
         LOGGER.warning("Removed TYDOM product %s from its gateway", device.device_id)
