@@ -128,9 +128,21 @@
             "reauth_confirm": {
                 "title": "Ré-authentification Delta Dore Tydom",
                 "description": "Les identifiants de {name} ont expiré ou sont invalides. Veuillez les mettre à jour."
+            },
+            "reconfigure": {
+                "title": "Reconfigurer Delta Dore Tydom",
+                "description": "Mettez à jour les identifiants de {name}. En mode cloud, le mot de passe du compte Delta Dore sert seulement à récupérer le mot de passe de la passerelle : il n'est pas enregistré.",
+                "data": {
+                    "email": "Email du compte cloud Delta Dore",
+                    "password": "Mot de passe du compte cloud Delta Dore",
+                    "host": "IP/hostname du Tydom ou de la médiation (utilisez 'mediation.tydom.com' pour le mode cloud)",
+                    "tydom_password": "Mot de passe Tydom"
+                }
             }
         },
         "error": {
+            "unknown": "Une erreur inconnue s'est produite",
+            "cannot_connect": "Impossible de se connecter à l'appareil",
             "already_configured": "L'appareil est déjà configuré",
             "invalid_host": "Le hostname ou l'adresse IP est invalide",
             "invalid_macaddress": "L'adresse MAC est invalide",
@@ -156,7 +168,8 @@
             "already_configured": "L'appareil est déjà configuré",
             "config_entry_not_found": "Entrée de configuration introuvable",
             "reauth_entry_not_found": "Entrée de ré-authentification introuvable",
-            "reauth_successful": "Ré-authentification réussie"
+            "reauth_successful": "Ré-authentification réussie",
+            "reconfigure_successful": "Reconfiguration réussie"
         }
     },
     "options": {
@@ -194,10 +207,14 @@
             }
         },
         "error": {
+            "unknown": "Une erreur inconnue s'est produite",
             "invalid_refresh_interval": "L'intervalle de rafraîchissement n'est pas valide",
             "invalid_zone_config": "La configuration des zones est invalide. Syntaxe : zone_id_1,zone_id_2... Exemple : 1,2,4",
             "reload_error": "Erreur lors du rechargement des appareils",
             "hub_not_found": "Hub Tydom introuvable"
+        },
+        "abort": {
+            "config_entry_not_found": "Entrée de configuration introuvable"
         }
     },
     "selector": {
@@ -1986,6 +2003,33 @@
             }
         },
         "sensor": {
+            "bddstatus": {
+                "name": "État de la base de données"
+            },
+            "javaversion": {
+                "name": "Version de Java"
+            },
+            "libwebsocketsversion": {
+                "name": "Version de libwebsockets"
+            },
+            "lwipversion": {
+                "name": "Version de lwIP"
+            },
+            "mbedtlsversion": {
+                "name": "Version de Mbed TLS"
+            },
+            "siteid": {
+                "name": "Identifiant du site"
+            },
+            "urlmediation": {
+                "name": "URL du serveur de médiation"
+            },
+            "zigbeereference": {
+                "name": "Référence du module Zigbee"
+            },
+            "zigbeeversionsw": {
+                "name": "Version logicielle Zigbee"
+            },
             "absence": {
                 "name": "Mode absence"
             },
@@ -3627,6 +3671,21 @@
             },
             "radio_firmware_update_available": {
                 "name": "Mise à jour des produits radio"
+            },
+            "apimode": {
+                "name": "Mode API"
+            },
+            "bddempty": {
+                "name": "Base de données vide"
+            },
+            "passwordempty": {
+                "name": "Mot de passe vide"
+            },
+            "pltregistered": {
+                "name": "Plateforme enregistrée"
+            },
+            "updateavailable": {
+                "name": "Mise à jour disponible"
             },
             "absence": {
                 "name": "Mode absence"

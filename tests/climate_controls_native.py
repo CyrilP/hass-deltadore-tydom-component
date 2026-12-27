@@ -5,13 +5,20 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock
 import unittest
 
-from homeassistant.components.climate import HVACMode, PRESET_AWAY, PRESET_NONE
+from homeassistant.components.climate import (
+    ClimateEntity,
+    HVACMode,
+    PRESET_AWAY,
+    PRESET_NONE,
+)
 from homeassistant.const import EntityCategory
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 
 from custom_components.deltadore_tydom.climate_commands import ClimateCommandTracker
 from custom_components.deltadore_tydom.ha_entities import (
@@ -222,6 +229,35 @@ class ClimateControlTests(IsolatedAsyncioTestCase):
                 await device.set_temperature(value)
         client.put_devices_data.assert_not_awaited()
 
+    async def test_native_temperatures_and_display_conversion(self):
+        """Keep device values in Celsius while HA converts the displayed units."""
+        climate, _, _ = self.climate(
+            data={"hvacMode": "NORMAL", "setpoint": 21, "temperature": 20}
+        )
+        self.assertEqual(climate.native_temperature_unit, "°C")
+        self.assertEqual(climate.native_current_temperature, 20)
+        self.assertEqual(climate.native_target_temperature, 21)
+        legacy_names = ("temperature_unit", "current_temperature", "target_temperature")
+        if hasattr(ClimateEntity, "native_temperature_unit"):
+            for name in legacy_names:
+                self.assertNotIn(name, HaClimate.__dict__)
+        else:
+            self.assertEqual(climate.temperature_unit, "°C")
+            self.assertEqual(climate.current_temperature, 20)
+            self.assertEqual(climate.target_temperature, 21)
+        climate._attr_precision = 0.1
+        for units, current, target in (
+            (METRIC_SYSTEM, 20, 21),
+            (US_CUSTOMARY_SYSTEM, 68, 69.8),
+        ):
+            with self.subTest(units=units.temperature_unit):
+                climate.hass = SimpleNamespace(config=SimpleNamespace(units=units))
+                self.assertEqual(
+                    climate.state_attributes["current_temperature"], current
+                )
+                self.assertEqual(climate.state_attributes["temperature"], target)
+                self.assertEqual(climate.native_target_temperature, 21)
+
     async def test_pending_until_matching_device_update(self):
         """Display the request while only matching real feedback clears pending."""
         climate, device, client = self.climate()
@@ -229,7 +265,7 @@ class ClimateControlTests(IsolatedAsyncioTestCase):
         climate._command_listening = True
         device.register_callback(climate._handle_climate_update)
         await climate.async_set_temperature(temperature=22)
-        self.assertEqual(climate.target_temperature, 22)
+        self.assertEqual(climate.native_target_temperature, 22)
         self.assertEqual(climate.reported_target_temperature, 21)
         self.assertTrue(sensor.is_on)
         self.assertEqual(climate.extra_state_attributes["requested_temperature"], 22)
@@ -239,7 +275,7 @@ class ClimateControlTests(IsolatedAsyncioTestCase):
         device.setpoint = 22
         await device.publish_updates()
         self.assertFalse(sensor.is_on)
-        self.assertEqual(climate.target_temperature, 22)
+        self.assertEqual(climate.native_target_temperature, 22)
         self.assertEqual(sensor.extra_state_attributes["command_status"], "confirmed")
         self.assertGreaterEqual(climate.async_write_ha_state.call_count, 2)
 
@@ -338,7 +374,7 @@ class ClimateControlTests(IsolatedAsyncioTestCase):
                 "localMode": "LOCAL_SETPOINT",
             },
         )
-        self.assertEqual(climate.target_temperature, 22)
+        self.assertEqual(climate.native_target_temperature, 22)
         self.assertEqual(climate.reported_target_temperature, 21)
         device.currentSetpoint = 22
         climate._handle_climate_update()

@@ -128,9 +128,21 @@
             "reauth_confirm": {
                 "title": "Re-authenticate Delta Dore Tydom",
                 "description": "The credentials for {name} have expired or are invalid. Please update them."
+            },
+            "reconfigure": {
+                "title": "Reconfigure Delta Dore Tydom",
+                "description": "Update the credentials of {name}. In cloud mode, your Delta Dore account password is only used to fetch the gateway password: it is not stored.",
+                "data": {
+                    "email": "Delta Dore cloud account email",
+                    "password": "Delta Dore cloud account password",
+                    "host": "Tydom or mediation IP/hostname (use 'mediation.tydom.com' for cloud mode)",
+                    "tydom_password": "Tydom password"
+                }
             }
         },
         "error": {
+            "unknown": "Unknown error occurred",
+            "cannot_connect": "Unable to connect to the device",
             "already_configured": "Device is already configured",
             "invalid_host": "Hostname or IP is invalid",
             "invalid_macaddress": "MAC address is invalid",
@@ -155,7 +167,8 @@
             "cannot_connect": "Unable to connect to the device",
             "already_configured": "Device is already configured",
             "reauth_entry_not_found": "Re-authentication entry not found",
-            "reauth_successful": "Re-authentication successful"
+            "reauth_successful": "Re-authentication successful",
+            "reconfigure_successful": "Reconfiguration successful"
         }
     },
     "options": {
@@ -193,10 +206,14 @@
             }
         },
         "error": {
+            "unknown": "Unknown error occurred",
             "invalid_refresh_interval": "Refresh interval is not valid",
             "invalid_zone_config": "Zone configuration is invalid. syntax is : zone_id_1,zone_id_2... Example: 1,2,4",
             "reload_error": "Error reloading devices",
             "hub_not_found": "Tydom hub not found"
+        },
+        "abort": {
+            "config_entry_not_found": "Configuration entry not found"
         }
     },
     "selector": {
@@ -1985,6 +2002,33 @@
             }
         },
         "sensor": {
+            "bddstatus": {
+                "name": "Database status"
+            },
+            "javaversion": {
+                "name": "Java version"
+            },
+            "libwebsocketsversion": {
+                "name": "libwebsockets version"
+            },
+            "lwipversion": {
+                "name": "lwIP version"
+            },
+            "mbedtlsversion": {
+                "name": "Mbed TLS version"
+            },
+            "siteid": {
+                "name": "Site identifier"
+            },
+            "urlmediation": {
+                "name": "Mediation server URL"
+            },
+            "zigbeereference": {
+                "name": "Zigbee module reference"
+            },
+            "zigbeeversionsw": {
+                "name": "Zigbee software version"
+            },
             "absence": {
                 "name": "Away mode"
             },
@@ -3626,6 +3670,21 @@
             },
             "radio_firmware_update_available": {
                 "name": "Radio product firmware update"
+            },
+            "apimode": {
+                "name": "API mode"
+            },
+            "bddempty": {
+                "name": "Database empty"
+            },
+            "passwordempty": {
+                "name": "Password empty"
+            },
+            "pltregistered": {
+                "name": "Platform registered"
+            },
+            "updateavailable": {
+                "name": "Update available"
             },
             "absence": {
                 "name": "Away mode"

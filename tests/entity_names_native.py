@@ -637,6 +637,42 @@ class EntityNameTests(TestCase):
             self.assertTrue(all(value == name for value in matches), key)
         self.assertIn("hygroin", ENTITY_NAMES)
 
+    def test_gateway_attributes_are_translated(self):
+        """Gateway values use camelCase keys, which lose their word separators."""
+        translations = {
+            language: json.loads(
+                (TRANSLATIONS / f"{language}.json").read_text(encoding="utf-8")
+            )["entity"]
+            for language in LANGUAGES
+        }
+        attributes = {
+            "sensor": (
+                "bddStatus",
+                "javaVersion",
+                "libwebsocketsVersion",
+                "LwIPVersion",
+                "MbedTLSVersion",
+                "siteId",
+                "urlMediation",
+                "zigbeeReference",
+                "zigbeeVersionSW",
+            ),
+            "binary_sensor": (
+                "apiMode",
+                "bddEmpty",
+                "passwordEmpty",
+                "pltRegistered",
+                "updateAvailable",
+            ),
+        }
+        for domain, names in attributes.items():
+            for attribute in names:
+                key = attribute.lower()
+                with self.subTest(domain=domain, attribute=attribute):
+                    self.assertIn(key, ENTITY_NAMES)
+                    for translated in translations.values():
+                        self.assertIn(key, translated[domain])
+
     def test_supported_metadata_maps_are_covered(self):
         """Cover every measurement explicitly declared by current device wrappers."""
         tree = ast.parse(
@@ -777,6 +813,7 @@ class DiagnosticSensorTests(TestCase):
             _metadata={},
             temperature=21.5,
             hygroIn=56.5,
+            loadSheddingOn=False,
             **self.technical_values,
         )
         wrapper = HAEntity()
@@ -786,7 +823,8 @@ class DiagnosticSensorTests(TestCase):
         sensors = wrapper.get_sensors()
         by_attribute = {sensor._attribute: sensor for sensor in sensors}
         self.assertEqual(
-            set(by_attribute), {*self.technical_values, "temperature", "hygroIn"}
+            set(by_attribute),
+            {*self.technical_values, "temperature", "hygroIn", "loadSheddingOn"},
         )
         for attribute in self.technical_values:
             self.assertEqual(
@@ -796,6 +834,7 @@ class DiagnosticSensorTests(TestCase):
         self.assertIsInstance(by_attribute["loadSheddingOn"], GenericBinarySensor)
         self.assertIsNone(by_attribute["temperature"].entity_category)
         self.assertIsNone(by_attribute["hygroIn"].entity_category)
+        self.assertIsNone(by_attribute["loadSheddingOn"].entity_category)
         self.assertEqual(wrapper.get_sensors(), [])
         device.activationCpt = 43
         device.loadSheddingOn = True

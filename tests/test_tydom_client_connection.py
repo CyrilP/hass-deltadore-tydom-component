@@ -160,6 +160,84 @@ async def _no_timeout(_duration):
     yield
 
 
+def _response(status: int, payload: dict) -> MagicMock:
+    """Create a Delta Dore API response."""
+    return MagicMock(
+        status=status,
+        text=AsyncMock(return_value=""),
+        json=AsyncMock(return_value=payload),
+    )
+
+
+class TestCloudCredentials(IsolatedAsyncioTestCase):
+    """Keep rejected credentials distinct from communication failures."""
+
+    async def _lookup(self, signin, sites=None):
+        """Look up the gateway password through a simulated account."""
+        session = MagicMock()
+        session.request = AsyncMock(
+            side_effect=[_response(200, {"token_endpoint": "signin"}), sites]
+        )
+        session.post = AsyncMock(side_effect=[signin])
+        with (
+            patch.object(client_module.async_timeout, "timeout", _no_timeout),
+            patch.object(
+                client_module, "encode_multipart_formdata", return_value=(b"", "")
+            ),
+            patch.object(client_module.aiohttp, "ClientError", _ClientConnectionError),
+            patch.object(client_module.traceback, "print_exception"),
+        ):
+            return await TydomClient.async_get_credentials(
+                session, "user@example.com", "secret", "001A25000000"
+            )
+
+    async def test_matching_gateway_returns_its_password(self) -> None:
+        """A successful lookup returns the gateway password."""
+        gateway = {"mac": "001A25000000", "password": "gateway-secret"}
+        password = await self._lookup(
+            _response(200, {"access_token": "token"}),
+            _response(200, {"sites": [{"gateway": gateway}]}),
+        )
+        self.assertEqual(password, "gateway-secret")
+
+    async def test_unknown_gateway_is_an_authentication_error(self) -> None:
+        """An account without the gateway keeps the typed exception."""
+        with self.assertRaises(client_module.TydomClientApiClientAuthenticationError):
+            await self._lookup(
+                _response(200, {"access_token": "token"}),
+                _response(200, {"sites": []}),
+            )
+
+    async def test_rejected_account_is_an_authentication_error(self) -> None:
+        """A refused sign-in has no access token."""
+        for status in (400, 401):
+            with (
+                self.subTest(status=status),
+                self.assertRaises(
+                    client_module.TydomClientApiClientAuthenticationError
+                ),
+            ):
+                await self._lookup(_response(status, {"error": "access_denied"}))
+
+    async def test_other_failures_are_not_authentication_errors(self) -> None:
+        """Network and server failures must not blame the credentials."""
+        for failure, expected in (
+            (TimeoutError(), client_module.TydomClientApiClientCommunicationError),
+            (
+                _ClientConnectionError(),
+                client_module.TydomClientApiClientCommunicationError,
+            ),
+            (_response(500, {}), client_module.TydomClientApiClientError),
+        ):
+            with self.subTest(failure=type(failure).__name__):
+                with self.assertRaises(expected) as raised:
+                    await self._lookup(failure)
+                self.assertNotIsInstance(
+                    raised.exception,
+                    client_module.TydomClientApiClientAuthenticationError,
+                )
+
+
 class TestLocalPasswordPairing(IsolatedAsyncioTestCase):
     """Exercise the parser used by explicit physical-button pairing."""
 
@@ -244,6 +322,192 @@ class TestManagedConnection(IsolatedAsyncioTestCase):
 
     def _client(self) -> TydomClient:
         return TydomClient(None, "test", "001122334455", "password", host="local")
+
+    async def test_watchdog_recovers_a_stalled_reader_in_both_modes(self) -> None:
+        """Six missed pings recover even if the socket reader never returns."""
+        for host in ("local", "mediation.tydom.com"):
+            with self.subTest(host=host):
+                client = TydomClient(
+                    None, "test", "001122334455", "password", host=host
+                )
+                original, replacement = _websocket(), _websocket()
+                receive_started, closed = asyncio.Event(), asyncio.Event()
+
+                async def receive():
+                    receive_started.set()
+                    await closed.wait()
+                    return MagicMock(type=client_module.WSMsgType.CLOSED, data=b"")
+
+                async def close():
+                    original.closed = True
+                    closed.set()
+
+                async def connect():
+                    client.pending_pings = 0
+                    return replacement
+
+                original.receive = AsyncMock(side_effect=receive)
+                original.close = AsyncMock(side_effect=close)
+                client._connection = original
+                client._connection_ready = True
+                client.send_message = AsyncMock()
+                client.async_connect = AsyncMock(side_effect=connect)
+                client._initialise_connection = AsyncMock()
+                client._wait_or_shutdown = AsyncMock(return_value=False)
+                reader = asyncio.create_task(client.consume_messages())
+                await receive_started.wait()
+
+                for _ in range(6):
+                    await client.ping()
+                self.assertFalse(reader.done())
+                await client.async_check_connection_health()
+                await asyncio.wait_for(reader, timeout=1)
+
+                original.close.assert_awaited_once()
+                client.async_connect.assert_awaited_once()
+                self.assertIs(client._connection, replacement)
+                self.assertTrue(client._connection_ready)
+                replacement.receive = AsyncMock(
+                    return_value=MagicMock(
+                        type=client_module.WSMsgType.BINARY, data=b"reply"
+                    )
+                )
+                client._message_handler.route_response = AsyncMock(return_value=[])
+                self.assertEqual(await client.consume_messages(), [])
+                client._message_handler.route_response.assert_awaited_once_with(
+                    b"reply"
+                )
+
+    async def test_watchdog_keeps_healthy_and_idle_connections(self) -> None:
+        """Regular acknowledgements and a quiet connection must not reconnect."""
+        for host in ("local", "mediation.tydom.com"):
+            with self.subTest(host=host):
+                client = TydomClient(
+                    None, "test", "001122334455", "password", host=host
+                )
+                connection = _websocket()
+                client._connection = connection
+                client._connection_ready = True
+                client._reconnect_with_backoff = AsyncMock()
+                for pending in range(6):
+                    client.pending_pings = pending
+                    await client.async_check_connection_health()
+                client._reconnect_with_backoff.assert_not_awaited()
+                self.assertIs(client._connection, connection)
+                self.assertTrue(client._connection_ready)
+
+    async def test_acknowledged_pings_do_not_trigger_watchdog(self) -> None:
+        """Healthy local and cloud gateways keep their original connection."""
+        for host in ("local", "mediation.tydom.com"):
+            with self.subTest(host=host):
+                client = TydomClient(
+                    None, "test", "001122334455", "password", host=host
+                )
+                client._connection = _websocket()
+                client._connection_ready = True
+                client.send_message = AsyncMock()
+                client._reconnect_with_backoff = AsyncMock()
+                for _ in range(20):
+                    await client.ping()
+                    client.receive_pong()
+                    await client.async_check_connection_health()
+                self.assertEqual(client.pending_pings, 0)
+                client._reconnect_with_backoff.assert_not_awaited()
+
+    async def test_shutdown_interrupts_watchdog_reconnect_backoff(self) -> None:
+        """An unload must stop a pending reconnect without creating a socket."""
+        client = self._client()
+        connection = _websocket()
+        client._connection = connection
+        client._connection_ready = True
+        client.pending_pings = 6
+        client._reconnect_delay = 300
+        client.async_connect = AsyncMock()
+        monitoring = asyncio.create_task(client.async_check_connection_health())
+        while not connection.close.await_count:
+            await asyncio.sleep(0)
+        await asyncio.wait_for(client.async_disconnect(), timeout=1)
+        await asyncio.wait_for(monitoring, timeout=1)
+        client.async_connect.assert_not_awaited()
+        self.assertIsNone(client._connection)
+
+    async def test_watchdog_serialises_concurrent_reconnects(self) -> None:
+        """Multiple observers must share a single replacement socket."""
+        client = self._client()
+        original, replacement = _websocket(), _websocket()
+        started, finish = asyncio.Event(), asyncio.Event()
+        client._connection = original
+        client._connection_ready = True
+        client.pending_pings = 6
+        client._wait_or_shutdown = AsyncMock(return_value=False)
+
+        async def connect():
+            started.set()
+            await finish.wait()
+            client.pending_pings = 0
+            return replacement
+
+        client.async_connect = AsyncMock(side_effect=connect)
+        client._initialise_connection = AsyncMock()
+        first = asyncio.create_task(client.async_check_connection_health())
+        await started.wait()
+        second = asyncio.create_task(client.async_check_connection_health())
+        await asyncio.sleep(0)
+        finish.set()
+        await asyncio.gather(first, second)
+
+        original.close.assert_awaited_once()
+        client.async_connect.assert_awaited_once()
+        self.assertIs(client._connection, replacement)
+        self.assertTrue(client._connection_ready)
+
+    async def test_watchdog_retries_a_failed_reconnect_without_reader(self) -> None:
+        """A missing socket is retried even when no reader can initiate recovery."""
+        client = self._client()
+        client._reconnect_with_backoff = AsyncMock(side_effect=[False, True])
+        await client.async_check_connection_health()
+        await client.async_check_connection_health()
+        self.assertEqual(client._reconnect_with_backoff.await_count, 2)
+
+    async def test_watchdog_stops_on_shutdown(self) -> None:
+        """Shutdown interrupts monitoring and cannot initiate reconnects."""
+        client = self._client()
+        client._reconnect_with_backoff = AsyncMock()
+        client.begin_shutdown()
+        await client.async_check_connection_health()
+        await client.async_watch_connection()
+        client._reconnect_with_backoff.assert_not_awaited()
+
+    async def test_watchdog_periodically_checks_connection(self) -> None:
+        """The independent monitor checks after each interruptible interval."""
+        client = self._client()
+        client._wait_or_shutdown = AsyncMock(side_effect=[False, True])
+        client.async_check_connection_health = AsyncMock()
+        await client.async_watch_connection()
+        client.async_check_connection_health.assert_awaited_once()
+        self.assertEqual(client._wait_or_shutdown.await_args_list, [call(30), call(30)])
+
+    async def test_watchdog_survives_an_unexpected_failure(self) -> None:
+        """One unexpected check error must not terminate future monitoring."""
+        client = self._client()
+        client._wait_or_shutdown = AsyncMock(side_effect=[False, False, True])
+        client.async_check_connection_health = AsyncMock(
+            side_effect=[RuntimeError("failure"), None]
+        )
+        await client.async_watch_connection()
+        self.assertEqual(client.async_check_connection_health.await_count, 2)
+
+    async def test_watchdog_reconnects_a_closed_socket(self) -> None:
+        """A closed socket does not need six outstanding application pings."""
+        client = self._client()
+        connection = _websocket()
+        connection.closed = True
+        client._connection = connection
+        client._connection_ready = True
+        client._reconnect_with_backoff = AsyncMock(return_value=True)
+        await client.async_check_connection_health()
+        client._reconnect_with_backoff.assert_awaited_once()
+        self.assertFalse(client._connection_ready)
 
     async def test_local_websocket_uses_application_ping_watchdog(self) -> None:
         """Disable client heartbeat only for the app-ping-monitored local socket."""
@@ -794,6 +1058,25 @@ class TestManagedConnection(IsolatedAsyncioTestCase):
         candidate.close.assert_awaited_once()
         self.assertIsNone(client._connection)
         self.assertFalse(client._connection_ready)
+
+    async def test_each_connection_requests_the_metadata(self) -> None:
+        """A reply lost with the previous socket must be requested again."""
+        client = self._client()
+        client.send_message = AsyncMock()
+
+        for _ in range(2):
+            client.send_message.reset_mock()
+            client._connection = _websocket()
+            await client._initialise_connection(client._connection)
+            requests = [
+                request.kwargs.get("msg")
+                for request in client.send_message.await_args_list
+            ]
+            for url in ("/devices/meta", "/devices/cmeta"):
+                self.assertEqual(requests.count(url), 1)
+            self.assertLess(
+                requests.index("/devices/meta"), requests.index("/devices/data")
+            )
 
     async def test_concurrent_initialisation_opens_one_socket(self) -> None:
         """Concurrent callers must share one initialised connection."""

@@ -218,11 +218,12 @@ async def validate_input(
             raise InvalidRefreshInterval
 
     LOGGER.debug("Input is valid.")
+    # The Delta Dore account password is only needed to fetch the gateway
+    # password above: it is never stored in the config entry.
     return {
         CONF_HOST: data[CONF_HOST],
         CONF_MAC: data[CONF_MAC],
         CONF_EMAIL: data[CONF_EMAIL],
-        CONF_PASSWORD: data[CONF_PASSWORD],
         CONF_REFRESH_INTERVAL: data[CONF_REFRESH_INTERVAL],
         CONF_TYDOM_PASSWORD: data[CONF_TYDOM_PASSWORD],
         CONF_ZONES_HOME: data.get(CONF_ZONES_HOME),
@@ -237,6 +238,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Tydom."""
 
     VERSION = 1
+    # 1.2: the Delta Dore account password is no longer stored.
+    MINOR_VERSION = 2
 
     def __init__(self):
         """Initialize config flow."""
@@ -414,9 +417,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             autocomplete="username",
                         )
                     ),
-                    vol.Required(
-                        CONF_PASSWORD, default=user_input.get(CONF_PASSWORD)
-                    ): selector.TextSelector(
+                    # No default: never send the password back to the browser.
+                    vol.Required(CONF_PASSWORD): selector.TextSelector(
                         selector.TextSelectorConfig(
                             type=selector.TextSelectorType.PASSWORD,
                             autocomplete="current-password",
@@ -899,6 +901,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 _errors[CONF_HOST] = "invalid_host"
             except InvalidMacAddress:
                 _errors[CONF_MAC] = "invalid_macaddress"
+            except InvalidPassword:
                 _errors[CONF_TYDOM_PASSWORD] = "invalid_password"
             except InvalidRefreshInterval:
                 _errors[CONF_REFRESH_INTERVAL] = "invalid_refresh_interval"
@@ -930,6 +933,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         user_input = user_input or {}
         return self.async_show_form(
             step_id="discovery_confirm_manual",
+            errors=_errors,
             description_placeholders={"name": self._name or ""},
             data_schema=vol.Schema(
                 {
@@ -1071,6 +1075,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         user_input = user_input or {}
         return self.async_show_form(
             step_id="discovery_confirm_cloud",
+            errors=_errors,
             description_placeholders={"name": self._name or ""},
             data_schema=vol.Schema(
                 {
@@ -1099,9 +1104,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             autocomplete="username",
                         )
                     ),
-                    vol.Required(
-                        CONF_PASSWORD, default=user_input.get(CONF_PASSWORD)
-                    ): selector.TextSelector(
+                    # No default: never send the password back to the browser.
+                    vol.Required(CONF_PASSWORD): selector.TextSelector(
                         selector.TextSelectorConfig(
                             type=selector.TextSelectorType.PASSWORD,
                             autocomplete="current-password",
@@ -1165,19 +1169,34 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_reauth_confirm(self, user_input=None):
         """Handle reauth confirmation."""
+        return await self._async_step_credentials(
+            "reauth_confirm", "reauth_successful", user_input
+        )
+
+    async def async_step_reconfigure(self, user_input=None):
+        """Enter the credentials again (e.g. after a Delta Dore password change).
+
+        In cloud mode the account password is asked again to fetch the
+        gateway password; it is not stored.
+        """
+        return await self._async_step_credentials(
+            "reconfigure", "reconfigure_successful", user_input
+        )
+
+    async def _async_step_credentials(
+        self, step_id: str, success_reason: str, user_input=None
+    ):
+        """Ask for the credentials of an existing entry and update it."""
         errors = {}
         existing_entry = self._get_reauth_entry()
         if existing_entry is None:
             return self.async_abort(reason="reauth_entry_not_found")
 
+        # Determine if cloud or manual mode (also needed to build the form)
+        cloud_mode = bool(existing_entry.data.get(CONF_EMAIL))
+
         if user_input is not None:
             try:
-                # Determine if cloud or manual mode
-                cloud_mode = (
-                    CONF_EMAIL in existing_entry.data
-                    and existing_entry.data[CONF_EMAIL]
-                )
-
                 if cloud_mode:
                     # Cloud mode reauth
                     data = {
@@ -1190,9 +1209,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_REFRESH_INTERVAL: existing_entry.data.get(
                             CONF_REFRESH_INTERVAL, "30"
                         ),
-                        CONF_ZONES_HOME: existing_entry.data.get(CONF_ZONES_HOME, ""),
-                        CONF_ZONES_AWAY: existing_entry.data.get(CONF_ZONES_AWAY, ""),
-                        CONF_ZONES_NIGHT: existing_entry.data.get(CONF_ZONES_NIGHT, ""),
+                        CONF_ZONES_HOME: existing_entry.data.get(CONF_ZONES_HOME) or "",
+                        CONF_ZONES_AWAY: existing_entry.data.get(CONF_ZONES_AWAY) or "",
+                        CONF_ZONES_NIGHT: existing_entry.data.get(CONF_ZONES_NIGHT)
+                        or "",
                         CONF_PIN: existing_entry.data.get(CONF_PIN, ""),
                         CONF_ENTITY_MODE: existing_entry.data.get(
                             CONF_ENTITY_MODE, ENTITY_MODE_ALL
@@ -1210,9 +1230,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_REFRESH_INTERVAL: existing_entry.data.get(
                             CONF_REFRESH_INTERVAL, "30"
                         ),
-                        CONF_ZONES_HOME: existing_entry.data.get(CONF_ZONES_HOME, ""),
-                        CONF_ZONES_AWAY: existing_entry.data.get(CONF_ZONES_AWAY, ""),
-                        CONF_ZONES_NIGHT: existing_entry.data.get(CONF_ZONES_NIGHT, ""),
+                        CONF_ZONES_HOME: existing_entry.data.get(CONF_ZONES_HOME) or "",
+                        CONF_ZONES_AWAY: existing_entry.data.get(CONF_ZONES_AWAY) or "",
+                        CONF_ZONES_NIGHT: existing_entry.data.get(CONF_ZONES_NIGHT)
+                        or "",
                         CONF_PIN: existing_entry.data.get(CONF_PIN, ""),
                         CONF_ENTITY_MODE: existing_entry.data.get(
                             CONF_ENTITY_MODE, ENTITY_MODE_ALL
@@ -1240,7 +1261,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     existing_entry, data=validated_data
                 )
                 await self.hass.config_entries.async_reload(existing_entry.entry_id)
-                return self.async_abort(reason="reauth_successful")
+                return self.async_abort(reason=success_reason)
 
             except TydomClientApiClientAuthenticationError:
                 errors["base"] = "authentication_error"
@@ -1308,14 +1329,14 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             )
 
         return self.async_show_form(
-            step_id="reauth_confirm",
+            step_id=step_id,
             data_schema=schema,
             errors=errors,
             description_placeholders={"name": existing_entry.title},
         )
 
     def _get_reauth_entry(self) -> ConfigEntry | None:
-        """Get the entry being re-authenticated."""
+        """Get the entry being re-authenticated or reconfigured."""
         if "entry_id" not in self.context:
             return None
         entry_id = self.context["entry_id"]

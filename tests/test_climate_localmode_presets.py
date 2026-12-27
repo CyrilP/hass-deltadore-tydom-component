@@ -1,9 +1,16 @@
 """Regression coverage for the Tybox Home RF 210 preset selector profile."""
 
+import sys
+import types
 from unittest import IsolatedAsyncioTestCase, TestCase
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
-from test_climate_filpilote_detection import _thermostat, entities_module
+from test_climate_filpilote_detection import (
+    _ha_exceptions,
+    _HomeAssistantError,
+    _thermostat,
+    entities_module,
+)
 
 PRESET_AWAY = entities_module.PRESET_AWAY
 PRESET_NONE = entities_module.PRESET_NONE
@@ -224,4 +231,91 @@ class Rf210LocalModeCommandTests(IsolatedAsyncioTestCase):
         await entity.async_set_preset_mode(PRESET_AWAY)
 
         client.put_area_data.assert_awaited_once_with("area-7", "localMode", "ABSENCE")
+        client.put_devices_data.assert_not_awaited()
+
+
+class GenericReversibleAbsenceTests(IsolatedAsyncioTestCase):
+    """Clear Away only for generic profiles advertising a normal local mode."""
+
+    @staticmethod
+    def _zone(*, permission="rw", values=None, local_mode="ABSENCE"):
+        return _thermostat(
+            metadata={
+                "comfortMode": {
+                    "permission": "w",
+                    "enum_values": ["STOP", "HEATING", "COOLING"],
+                },
+                "thermicLevel": {
+                    "permission": "r",
+                    "enum_values": ["STOP", "ANTI_FROST"],
+                },
+                "localMode": {
+                    "permission": permission,
+                    "enum_values": values or ["NORMAL", "ABSENCE", "STOP"],
+                },
+                "setpoint": {"permission": "rw", "min": 10, "max": 30},
+            },
+            data={"localMode": local_mode, "thermicLevel": "ANTI_FROST"},
+        )
+
+    async def test_clear_away_writes_normal_to_advertised_register(self):
+        """Clear the active absence through the writable local mode."""
+        entity, client = self._zone()
+        self.assertFalse(entity._uses_local_mode)
+        self.assertIn(PRESET_NONE, entity.preset_modes)
+        self.assertEqual(entity.preset_mode, PRESET_AWAY)
+        await entity.async_set_preset_mode(PRESET_NONE)
+        client.put_devices_data.assert_awaited_once_with(
+            "20", "10", "localMode", "NORMAL"
+        )
+
+    async def test_none_does_not_change_other_local_modes(self):
+        """Clearing a preset must not start a stopped or frost-protected zone."""
+        for mode in ("NORMAL", "STOP", "ANTI_FROST"):
+            with self.subTest(mode=mode):
+                entity, client = self._zone(local_mode=mode)
+                await entity.async_set_preset_mode(PRESET_NONE)
+                client.put_devices_data.assert_not_awaited()
+
+    async def test_no_guess_when_normal_is_missing_or_read_only(self):
+        """Do not offer or send an unadvertised or read-only command."""
+        for permission, values in (
+            ("r", ["NORMAL", "ABSENCE"]),
+            ("rw", ["SCHED", "ABSENCE"]),
+        ):
+            with self.subTest(permission=permission, values=values):
+                entity, client = self._zone(permission=permission, values=values)
+                self.assertNotIn(PRESET_NONE, entity.preset_modes)
+                await entity.async_set_preset_mode(PRESET_NONE)
+                client.put_devices_data.assert_not_awaited()
+
+    async def test_general_off_and_away_block_the_clear_command(self):
+        """The new path must not bypass a system-wide heating lock."""
+        for lock in ("off", "absence"):
+            with self.subTest(lock=lock):
+                entity, client = self._zone()
+                client.general_climate = types.SimpleNamespace(lock_reason=lock)
+                with (
+                    patch.dict(
+                        sys.modules, {"homeassistant.exceptions": _ha_exceptions}
+                    ),
+                    self.assertRaises(_HomeAssistantError),
+                ):
+                    await entity.async_set_preset_mode(PRESET_NONE)
+                client.put_devices_data.assert_not_awaited()
+
+    async def test_area_linked_profile_is_not_changed(self):
+        """An endpoint subsequently linked to an area keeps its prior path."""
+        entity, client = self._zone()
+        entity._device.area_id = "area-7"
+        self.assertNotIn(PRESET_NONE, entity.preset_modes)
+        await entity.async_set_preset_mode(PRESET_NONE)
+        client.put_devices_data.assert_not_awaited()
+
+    async def test_missing_permission_is_not_treated_as_writable(self):
+        """Incomplete metadata must not enable an unverified write."""
+        entity, client = self._zone()
+        entity._device._metadata["localMode"]["permission"] = None
+        self.assertNotIn(PRESET_NONE, entity.preset_modes)
+        await entity.async_set_preset_mode(PRESET_NONE)
         client.put_devices_data.assert_not_awaited()
