@@ -654,6 +654,8 @@ class MessageHandler:
         detail: Any,
         name: str,
         resolution: str = "retaining the previous state",
+        *,
+        warn: bool = True,
     ) -> None:
         """Rate-limit a repeated endpoint problem while retaining diagnostics."""
         key = (device_id, endpoint_id, issue, detail)
@@ -662,7 +664,7 @@ class MessageHandler:
 
         log = (
             LOGGER.warning
-            if occurrences in _ENDPOINT_WARNING_MILESTONES
+            if warn and occurrences in _ENDPOINT_WARNING_MILESTONES
             else LOGGER.debug
         )
         log(
@@ -2051,6 +2053,7 @@ class MessageHandler:
                             None,
                             name_of_id,
                             resolution="skipping entity creation",
+                            warn=False,
                         )
                         continue
 
