@@ -39,8 +39,14 @@ python3 -m ruff check custom_components/
 python3 -m ruff format custom_components/ --check
 ```
 
-Run the tests relevant to your change in your development environment. New
-protocol or entity behaviour should normally include a regression test under
+It also runs the tests, with Python 3.14.2 or later:
+
+```bash
+python3 -m pip install -r requirements_test.txt
+python3 -m pytest tests/
+```
+
+New protocol or entity behaviour should normally include a regression test under
 `tests/`. For hardware-dependent changes, include sanitised logs and state
 which device and operations were tested.
 

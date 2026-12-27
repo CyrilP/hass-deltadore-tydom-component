@@ -45,8 +45,14 @@ python3 -m ruff check custom_components/
 python3 -m ruff format custom_components/ --check
 ```
 
-Exécutez dans votre environnement de développement les tests correspondant à
-votre modification. Tout nouveau comportement du protocole ou d'une entité
+Il exécute aussi les tests, avec Python 3.14.2 ou plus récent :
+
+```bash
+python3 -m pip install -r requirements_test.txt
+python3 -m pytest tests/
+```
+
+Tout nouveau comportement du protocole ou d'une entité
 devrait normalement être accompagné d'un test de non-régression dans `tests/`.
 Pour les modifications dépendant du matériel, joignez des journaux anonymisés
 et indiquez l'appareil ainsi que les opérations testées.

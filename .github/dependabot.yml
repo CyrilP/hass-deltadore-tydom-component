@@ -13,3 +13,5 @@ updates:
     ignore:
       # Dependabot should not update Home Assistant as that should match the homeassistant key in hacs.json
       - dependency-name: "homeassistant"
+      # Pinned in requirements_test.txt to the version Home Assistant constrains
+      - dependency-name: "async-timeout"
