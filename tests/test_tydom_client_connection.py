@@ -323,6 +323,28 @@ class TestManagedConnection(IsolatedAsyncioTestCase):
     def _client(self) -> TydomClient:
         return TydomClient(None, "test", "001122334455", "password", host="local")
 
+    async def test_forced_metadata_refresh_bypasses_a_warm_request_cache(self) -> None:
+        """A rebuild must send both metadata requests even when recently requested."""
+        client = self._client()
+        client.send_message = AsyncMock()
+        await client.get_devices_meta()
+        await client.get_devices_cmeta()
+        client.send_message.reset_mock()
+
+        await client.get_devices_meta()
+        await client.get_devices_cmeta()
+        client.send_message.assert_not_awaited()
+
+        await client.get_devices_meta(force_refresh=True)
+        await client.get_devices_cmeta(force_refresh=True)
+        self.assertEqual(
+            client.send_message.await_args_list,
+            [
+                call(method="GET", msg="/devices/meta"),
+                call(method="GET", msg="/devices/cmeta"),
+            ],
+        )
+
     async def test_local_websocket_uses_application_ping_watchdog(self) -> None:
         """Disable client heartbeat only for the app-ping-monitored local socket."""
         for host, expected_heartbeat in (
