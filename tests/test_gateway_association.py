@@ -1133,7 +1133,8 @@ class GatewayAssociationTests(IsolatedAsyncioTestCase):
             ),
         )
 
-        await remove_product_association(device)
+        removed = await remove_product_association(device)
+        self.assertEqual(removed, {"1_42", "2_42"})
 
         self.assertEqual(
             calls,
@@ -1291,7 +1292,8 @@ class GatewayAssociationTests(IsolatedAsyncioTestCase):
             {"physical_device_id": "42", "group_id": "84", "button_number": 1},
         )
 
-        await remove_product_association(device)
+        removed = await remove_product_association(device)
+        self.assertEqual(removed, {"1_42"})
 
         self.assertEqual(
             calls,
@@ -1953,6 +1955,7 @@ class GatewayAssociationTests(IsolatedAsyncioTestCase):
         """A successful device-page removal must not require a manual reload."""
         hub = object.__new__(Hub)
         hub.reload_devices = AsyncMock()
+        hub._remove_dissociated_entities = MagicMock()
         hub._inventory_syncing = False
         hub._inventory_sync_error = None
         hub._association_controls = []
@@ -1960,7 +1963,7 @@ class GatewayAssociationTests(IsolatedAsyncioTestCase):
 
         with patch(
             "custom_components.deltadore_tydom.hub.remove_product_association",
-            new=AsyncMock(),
+            new=AsyncMock(return_value={"10_42"}),
         ) as remove:
             await hub._remove_product_association_and_reload(device)
 

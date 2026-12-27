@@ -1212,7 +1212,7 @@ def _get_local_association_hub(tydom_hub):
     return tydom_hub
 
 
-async def remove_product_association(device) -> None:
+async def remove_product_association(device) -> set[str]:
     """Remove a product cleanly from the TYDOM gateway.
 
     A button endpoint of a remote control or wall switch is removed on its
@@ -1378,7 +1378,7 @@ async def remove_product_association(device) -> None:
                             "Unable to restore /configs/file after failed button removal"
                         )
                 raise
-            return
+            return {f"{endpoint_id}_{device_id}"}
 
     if association_group_id is None:
         # Standalone products may have one or several configuration endpoints.
@@ -1469,7 +1469,11 @@ async def remove_product_association(device) -> None:
             except Exception:
                 LOGGER.exception("Unable to restore /configs/file after failed removal")
             raise
-        return
+        return {
+            f"{endpoint['id_endpoint']}_{endpoint['id_device']}"
+            for endpoint in matching_endpoints
+            if endpoint.get("id_endpoint") is not None
+        }
 
     group_id = str(association_group_id)
     config_group = next(
@@ -1551,6 +1555,14 @@ async def remove_product_association(device) -> None:
             except Exception:
                 LOGGER.exception("Unable to restore /configs/file after failed removal")
         raise
+
+    return {
+        f"{endpoint['id_endpoint']}_{endpoint['id_device']}"
+        for endpoint in endpoints
+        if isinstance(endpoint, dict)
+        and str(endpoint.get("id_device")) == device_id
+        and endpoint.get("id_endpoint") is not None
+    }
 
 
 def _next_groupable_product_name(
@@ -3641,9 +3653,74 @@ class Hub:
             ):
                 registry.async_update_entity(entity_id, disabled_by=None)
 
+    def _remove_dissociated_entities(self, removed_uids: set[str]) -> None:
+        """Remove only confirmed endpoint entities; preserve siblings and settings."""
+        from homeassistant.helpers import entity_registry as er
+
+        registry = er.async_get(self._hass)
+        removed_devices = [
+            self.devices[uid] for uid in removed_uids if uid in self.devices
+        ]
+        # Ignore late radio updates for endpoints just removed until the next
+        # confirmed configuration snapshot reclassifies them.
+        self._tydom_client._message_handler._removed_configured_radio_endpoint_uids.update(
+            removed_uids
+        )
+        for uid in removed_uids:
+            self.devices.pop(uid, None)
+            self.ha_devices.pop(uid, None)
+        self._device_association_buttons_created = {
+            key
+            for key in self._device_association_buttons_created
+            if key[0] not in removed_uids
+        }
+        shared_batteries = set()
+        for device in removed_devices:
+            if isinstance(device, TydomRemoteControl):
+                batteries, label = self._remote_battery_entities, "remote_control"
+            elif isinstance(device, TydomInterrupter):
+                batteries, label = self._interrupter_battery_entities, "interrupter"
+            else:
+                continue
+            physical_id = device.physical_device_id
+            battery = batteries.get(physical_id)
+            if battery is not None:
+                callback = battery._callbacks.pop(device.device_id, None)
+                battery._devices.pop(device.device_id, None)
+                if callback is not None:
+                    device.remove_callback(callback)
+                if not battery._devices:
+                    batteries.pop(physical_id, None)
+                    shared_batteries.add(f"{label}_{physical_id}_battery_defect")
+        registry_devices = set()
+        for entity_id, entry in list(registry.entities.items()):
+            if entry.config_entry_id != self._entry.entry_id:
+                continue
+            unique_id = entry.unique_id
+            if unique_id in shared_batteries or any(
+                unique_id == uid or unique_id.startswith(uid + "_")
+                for uid in removed_uids
+            ):
+                if entry.device_id is not None:
+                    registry_devices.add(entry.device_id)
+                registry.async_remove(entity_id)
+        device_registry = dr.async_get(self._hass)
+        for registry_id in registry_devices:
+            entry = device_registry.async_get(registry_id)
+            if (
+                entry is not None
+                and entry.config_entries == {self._entry.entry_id}
+                and not any(
+                    entity.device_id == registry_id
+                    for entity in registry.entities.values()
+                )
+            ):
+                device_registry.async_remove_device(registry_id)
+
     async def _remove_product_association_and_reload(self, device) -> None:
         """Remove a product, then immediately rebuild the local inventory."""
-        await remove_product_association(device)
+        removed_uids = await remove_product_association(device)
+        self._remove_dissociated_entities(removed_uids)
         await self.reload_devices_with_status()
 
     async def _async_auto_finalize_standalone_product(
@@ -3985,98 +4062,25 @@ class Hub:
                 await asyncio.wait_for(poll_event.wait(), timeout=interval)
 
     async def reload_devices(self) -> None:
-        """Recharger tous les appareils et entités comme au démarrage initial.
+        """Refresh gateway data without deleting entity registry entries.
 
-        Cette méthode vide tous les appareils existants et les recharges depuis zéro.
+        Responses arrive asynchronously and update the existing device objects;
+        new endpoints are discovered by the normal message consumer. Retaining
+        the objects and registry also preserves user names and automations.
         """
-        LOGGER.info("Début du rechargement de tous les appareils")
-
-        # Vider les dictionnaires d'appareils
-        self.devices.clear()
-        self.ha_devices.clear()
-        self._remote_battery_entities.clear()
-        self._interrupter_battery_entities.clear()
-        self._twc_scene_sets.clear()
-        self._twc_cover_entities.clear()
-        # Réinitialiser le flag pour recréer le bouton après le rechargement
-        self._reload_button_created = False
-        self._general_climate_created = False
-        self._association_controls_created = False
-        self._association_controls.clear()
-        self._refresh_energy_buttons_created.clear()
-        self._device_association_buttons_created.clear()
-        self._cover_favourite_buttons_created.clear()
-
-        # Supprimer toutes les entités existantes via l'Entity Registry
-        from homeassistant.helpers import entity_registry as er
-
-        entity_registry = er.async_get(self._hass)
-        entities_to_remove = []
-
-        # Parcourir toutes les entités enregistrées pour cette intégration
-        for entity_id, entity_entry in entity_registry.entities.items():
-            if entity_entry.config_entry_id == self._entry.entry_id:
-                entities_to_remove.append(entity_id)
-
-        # Supprimer les entités
-        for entity_id in entities_to_remove:
-            entity_registry.async_remove(entity_id)
-
-        LOGGER.info(
-            "Suppression de %d entité(s) existante(s) et rechargement des appareils",
-            len(entities_to_remove),
-        )
-
-        # Recharger toutes les métadonnées et données comme au démarrage
+        LOGGER.info("Requesting a fresh TYDOM inventory")
         await self._tydom_client.get_info()
         await self._tydom_client.put_api_mode()
         await self._tydom_client.post_refresh()
         await self._tydom_client.get_configs_file()
         await self._tydom_client.get_groups()
-        await self._tydom_client.get_devices_meta()
-        await self._tydom_client.get_devices_cmeta()
+        await self._tydom_client.get_devices_meta(force_refresh=True)
+        await self._tydom_client.get_devices_cmeta(force_refresh=True)
         await self._tydom_client.get_devices_data()
+        await self._tydom_client.get_areas_data()
+        await self._tydom_client.get_home_climate_data()
         await self._tydom_client.get_scenarii()
         await self._tydom_client.get_moments()
-
-        # Recréer le bouton de rechargement après le rechargement
-        # (le bouton d'actualisation énergie est recréé par _create_energy_device
-        # quand le device Tywatt est redécouvert)
-        if self.add_button_callback is not None:
-            reload_button = HAReloadButton(self, self._hass)
-            self.add_button_callback([reload_button])
-            LOGGER.debug("Bouton de rechargement recréé après le rechargement")
-        if (
-            self.add_button_callback is not None
-            and self.add_select_callback is not None
-            and self.add_text_callback is not None
-        ):
-            self.add_select_callback(
-                [
-                    HAGatewayAssociationCategorySelect(self),
-                    HAGatewayAssociationProductSelect(self),
-                    HAGatewayAssociationChannelSelect(self),
-                    HAGatewayAssociationUsageSelect(self),
-                ]
-            )
-            self.add_button_callback(
-                [
-                    HAGatewayAssociationGuideButton(self),
-                    HAGatewayStartAssociationButton(self),
-                ]
-            )
-            self.add_text_callback([HAGatewayAssociationNameText(self)])
-            self._association_controls_created = True
-
-        # Registry removal above also removes gateway controls. General state
-        # may be unchanged, so no new feedback callback will recreate this one.
-        self._ensure_general_climate_control()
-
-        LOGGER.info(
-            "Rechargement terminé, les nouveaux appareils seront découverts automatiquement"
-        )
-
-        # Validate data consistency after reload
         await self._validate_data_consistency()
 
     async def _validate_data_consistency(self) -> None:
