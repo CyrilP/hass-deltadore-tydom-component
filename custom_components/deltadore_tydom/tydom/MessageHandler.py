@@ -630,6 +630,7 @@ class MessageHandler:
                 self._gateway_id, set()
             )
         )
+        self._last_transaction_id = 0
         self._cdata_replies: list[Reply] = []
         self._end_reply_events: dict[str, asyncio.Event] = {}
         self._cdata_poll_events: dict[str, asyncio.Event] = {}
@@ -967,6 +968,13 @@ class MessageHandler:
             LOGGER.debug("Incoming payload (%s)", incoming)
             raise Exception("Something really wrong happened!") from ex
 
+    def next_transaction_id(self) -> str:
+        """Return the current time in ms, or the next free id if it is taken."""
+        self._last_transaction_id = max(
+            time.time_ns() // 1_000_000, self._last_transaction_id + 1
+        )
+        return str(self._last_transaction_id)
+
     def prepare_request(
         self,
         method: str,
@@ -992,8 +1000,7 @@ class MessageHandler:
 
         """
         headers = headers or {}
-        # Transaction ID is the current time in ms
-        transaction_id = headers.get("Transac-Id", str(time.time_ns())[:13])
+        transaction_id = headers.get("Transac-Id", self.next_transaction_id())
         headers["Transac-Id"] = transaction_id
         if body:
             if isinstance(body, dict):

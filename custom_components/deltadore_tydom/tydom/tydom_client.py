@@ -1051,8 +1051,7 @@ class TydomClient:
 
     async def send_message(self, method, msg):
         """Send Generic message to Tydom."""
-        # Transaction ID is currently the current time in ms
-        transaction_id = str(time.time_ns())[:13]
+        transaction_id = self._message_handler.next_transaction_id()
         message = (
             method
             + " "
