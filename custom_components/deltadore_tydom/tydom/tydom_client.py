@@ -295,8 +295,7 @@ class TydomClient:
                 if "sites" in json_response and len(json_response["sites"]) > 0:
                     for site in json_response["sites"]:
                         if "gateway" in site and site["gateway"]["mac"] == macaddress:
-                            password = json_response["sites"][0]["gateway"]["password"]
-                            return password
+                            return site["gateway"]["password"]
                 raise TydomClientApiClientAuthenticationError(
                     "Tydom credentials not found"
                 )

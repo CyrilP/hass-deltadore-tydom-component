@@ -178,6 +178,11 @@ Cloud | Enter the Delta Dore account email address and password. The integration
 Manual | Enter the TYDOM gateway password directly. A Delta Dore account is not required during setup. | Normally the local gateway hostname or IP address; any compatible explicitly configured host is accepted.
 Pair locally using the gateway button | Enter the local gateway hostname or IP address and its MAC address. No gateway password or Delta Dore account is required. | Direct local LAN connection only; Delta Dore mediation and cloud are not used.
 
+Home Assistant stores the gateway password in the integration configuration so it
+can reconnect after a restart. In cloud setup, the account email is also stored
+for reconfiguration, but the Delta Dore account password is not stored. Treat
+Home Assistant configuration backups as sensitive.
+
 ### Configuration fields
 
 Field | Required | Description
