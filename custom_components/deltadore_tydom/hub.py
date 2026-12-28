@@ -6,9 +6,11 @@ import asyncio
 import copy
 import secrets
 import time
+from collections import defaultdict
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
+from functools import wraps
 
 from aiohttp import ClientWebSocketResponse, ClientSession
 
@@ -1212,6 +1214,28 @@ def _get_local_association_hub(tydom_hub):
     return tydom_hub
 
 
+# Keyed by MAC address, because two config entries can share one gateway.
+_FILE_LOCKS: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+
+def _one_change_at_a_time(change):
+    """Make changes to the files of one gateway wait for each other.
+
+    A change reads the files, edits them, and writes them back whole. Another
+    change made in between would be erased, or would be saved half done. The
+    wait covers the first read to the last write, undo included.
+    """
+
+    @wraps(change)
+    async def wait_for_turn(device, *args, **kwargs):
+        tydom_client = getattr(device, "_tydom_client", None)
+        gateway_mac = _normalized_gateway_mac(getattr(tydom_client, "_mac", ""))
+        async with _FILE_LOCKS[gateway_mac]:
+            return await change(device, *args, **kwargs)
+
+    return wait_for_turn
+
+
 async def _write_product_configuration(
     tydom_client,
     *,
@@ -1307,6 +1331,7 @@ async def _delete_radio_product(tydom_client, device_id: str) -> None:
         LOGGER.warning("The product was deleted although the request failed")
 
 
+@_one_change_at_a_time
 async def remove_product_association(device) -> None:
     """Remove a product cleanly from the TYDOM gateway.
 
@@ -1648,6 +1673,7 @@ def _new_related_endpoints_group_id(config: dict[str, object]) -> int:
             return group_id
 
 
+@_one_change_at_a_time
 async def configure_groupable_product(
     device,
     product: GroupableAssociationProduct,
@@ -1869,6 +1895,7 @@ def _next_standalone_product_name(
     return f"{recipe.name_prefix} {number}"
 
 
+@_one_change_at_a_time
 async def configure_standalone_product(
     device,
     recipe: StandaloneAssociationRecipe,
