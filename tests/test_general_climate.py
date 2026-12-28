@@ -444,6 +444,10 @@ class GeneralClimateReloadTests(unittest.IsolatedAsyncioTestCase):
                 hub.ready()
                 self.assertEqual(general.call_count, expected)
         self.assertEqual(registry.async_remove.call_count, 2)
+        self.assertEqual(hub._tydom_client.get_devices_meta.await_count, 2)
+        self.assertEqual(hub._tydom_client.get_devices_cmeta.await_count, 2)
+        hub._tydom_client.get_devices_meta.assert_awaited_with(force_refresh=True)
+        hub._tydom_client.get_devices_cmeta.assert_awaited_with(force_refresh=True)
 
     async def test_unsupported_control_waits_for_capability_discovery(self):
         """Do not create unsupported controls; accept capabilities arriving later."""
