@@ -200,6 +200,30 @@ class TestCloudCredentials(IsolatedAsyncioTestCase):
         )
         self.assertEqual(password, "gateway-secret")
 
+    async def test_matching_gateway_on_later_site_returns_its_password(self) -> None:
+        """The selected MAC, not the first site, identifies the credential."""
+        sites = [
+            {"gateway": {"mac": "001A25000001", "password": "other-secret"}},
+            {"gateway": {"mac": "001A25000000", "password": "matching-secret"}},
+        ]
+        password = await self._lookup(
+            _response(200, {"access_token": "token"}),
+            _response(200, {"sites": sites}),
+        )
+        self.assertEqual(password, "matching-secret")
+
+    async def test_gateway_after_site_without_gateway_is_selected(self) -> None:
+        """A site without a gateway does not block a later match."""
+        sites = [
+            {},
+            {"gateway": {"mac": "001A25000000", "password": "matching-secret"}},
+        ]
+        password = await self._lookup(
+            _response(200, {"access_token": "token"}),
+            _response(200, {"sites": sites}),
+        )
+        self.assertEqual(password, "matching-secret")
+
     async def test_unknown_gateway_is_an_authentication_error(self) -> None:
         """An account without the gateway keeps the typed exception."""
         with self.assertRaises(client_module.TydomClientApiClientAuthenticationError):

@@ -190,6 +190,12 @@ Cloud | Saisissez l'adresse e-mail et le mot de passe du compte Delta Dore. L'in
 Manuel | Saisissez directement le mot de passe de la passerelle TYDOM. Aucun compte Delta Dore n'est nécessaire pendant la configuration. | Normalement le nom d'hôte ou l'adresse IP de la passerelle locale ; tout hôte compatible explicitement configuré est accepté.
 Appairer en local avec le bouton de la passerelle | Saisissez le nom d'hôte ou l'adresse IP locale de la passerelle et son adresse MAC. Aucun mot de passe de passerelle ni compte Delta Dore n'est nécessaire. | Connexion LAN locale directe uniquement ; ni la médiation ni le cloud Delta Dore ne sont utilisés.
 
+Home Assistant conserve le mot de passe de la passerelle dans la configuration
+de l’intégration pour pouvoir se reconnecter après un redémarrage. En mode cloud,
+l’adresse e-mail du compte est également conservée pour la reconfiguration, mais
+pas le mot de passe du compte Delta Dore. Les sauvegardes de configuration Home
+Assistant doivent être traitées comme des données sensibles.
+
 ### Champs de configuration
 
 Champ | Obligatoire | Description
